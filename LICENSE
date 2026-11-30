@@ -1,0 +1,7 @@
+No project-wide license has been selected for The Fallen Angel and the Relics of Death.
+
+Original code and text in this repository remain under the rights of their respective authors. This file does not grant permission to copy, modify, or redistribute them.
+
+The imported web game comes from sandmanklepfer-crypto/0.5B-AGI-Lab, gh-pages branch, boy/ directory. The upstream main branch contains an Apache-2.0 notice, but the imported gh-pages branch has no LICENSE file. This repository does not relicense that code. Confirm the applicable terms with the upstream rights holder before redistributing it.
+
+Third-party libraries in src/vendor/ retain their own terms. See ASSET_LICENSES.md for art, audio, fonts, and models.
