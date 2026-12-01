@@ -10,7 +10,7 @@
    ========================================================================== */
 (function () {
 'use strict';
-if (window.ARENA) return;   // 幂等：不重复建场景
+if (window.ARENA || window.TileWorld?.empty) return;
 try {
 if (typeof THREE === 'undefined') { document.body.innerHTML = '<pre style="color:#f88;padding:30px">three.js 未加载</pre>'; return; }
 

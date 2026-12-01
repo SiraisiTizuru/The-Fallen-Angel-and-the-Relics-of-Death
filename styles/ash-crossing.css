@@ -1,0 +1,74 @@
+body[data-map="ash-crossing"] {
+  background: #171d1b;
+  color: #ded6c1;
+  font-family: "Microsoft YaHei", system-ui, sans-serif;
+}
+
+.ash-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 47%, transparent 34%, rgba(12, 15, 13, .43) 100%),
+    linear-gradient(0deg, rgba(13, 15, 13, .64), transparent 19%, transparent 82%, rgba(13, 15, 13, .37));
+}
+
+.ash-heading, .ash-nav, .ash-map, .ash-footer { position: absolute; }
+.ash-heading { top: 32px; left: 34px; pointer-events: none; text-shadow: 0 2px 12px #10130f; }
+.ash-heading p { margin: 0 0 5px; color: #d4ad78; font-size: 11px; letter-spacing: .31em; }
+.ash-heading h1 {
+  margin: 0 0 12px;
+  font: 600 clamp(29px, 4.3vw, 54px)/1.25 "Songti SC", SimSun, Georgia, serif;
+  letter-spacing: .11em;
+}
+#ash-location { border-left: 1px solid #ac8455; padding-left: 11px; font-size: 13px; letter-spacing: .16em; }
+
+.ash-nav { top: 32px; right: 34px; display: flex; gap: 7px; }
+.ash-nav button {
+  border: 1px solid #70624b;
+  background: rgba(26, 27, 22, .9);
+  color: #eee4cc;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ash-nav button:hover, .ash-nav button[aria-pressed="true"] { background: #3a3326; border-color: #b09062; }
+.ash-nav :focus-visible { outline: 2px solid #e6bc79; outline-offset: 3px; }
+.ash-nav kbd { margin-left: 4px; color: #c3a779; font-size: 10px; }
+
+.ash-map {
+  top: 79px;
+  right: 34px;
+  width: 210px;
+  padding: 7px;
+  border: 1px solid #6c604b;
+  background: rgba(23, 25, 21, .92);
+  box-shadow: 0 9px 32px #11130d64;
+}
+.ash-map canvas { display: block; width: 100%; height: auto; }
+.ash-key { display: flex; justify-content: space-between; gap: 6px; padding: 7px 5px 3px; border-top: 1px solid #64543e; font-size: 10px; color: #c7bda6; }
+.ash-key span::before { display: inline-block; content: ""; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: #f2c984; }
+.ash-key span + span::before { background: #ad6650; border-radius: 0; transform: rotate(45deg); }
+
+.ash-footer { left: 34px; bottom: 26px; text-shadow: 0 2px 7px #10130f; pointer-events: none; }
+.ash-footer p { margin: 0; }
+#ash-hint { color: #ebdfc6; margin-bottom: 7px; font-size: 14px; }
+.ash-footer #tipTxt { position: static; transform: none; opacity: 1; color: #bdb7a8; font-size: 11px; letter-spacing: .08em; }
+body[data-map="ash-crossing"] #log { color: #ffe4ac; opacity: 1; bottom: 90px; left: 34px; }
+body[data-map="ash-crossing"] #joy { border-color: #c4a27376; background: #26271db5; }
+body[data-map="ash-crossing"] #joy .k { background: #b7996b8c; box-shadow: 0 0 16px #c7913b4d; }
+
+@media (pointer: coarse) {
+  .ash-footer { left: 159px; right: 16px; }
+}
+@media (max-width: 620px) {
+  .ash-heading { top: 18px; left: 15px; }
+  .ash-nav { top: 20px; right: 12px; gap: 5px; }
+  .ash-nav button { padding: 7px 6px; }
+  .ash-nav kbd { display: none; }
+  .ash-map { top: 62px; right: 12px; width: 154px; }
+  .ash-footer { bottom: 19px; }
+  #ash-hint { font-size: 12px; }
+}

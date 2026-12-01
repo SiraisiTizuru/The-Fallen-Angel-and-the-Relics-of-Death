@@ -15,6 +15,9 @@
 const TW = TileWorld.TW, TH = TileWorld.TH, MW = TileWorld.MW, MH = TileWorld.MH;
 const at = TileWorld.at, T = TileWorld.T, HEIGHT = TileWorld.HEIGHT;
 const BUILDINGS = TileWorld.buildings;
+const EMPTY_MAP = TileWorld.empty;
+const ASH_MAP = document.body.dataset.map === 'ash-crossing' ? window.AshCrossing : null;
+const spawn = ASH_MAP?.layout.spawn ?? { x: 36.5, z: 21.5 };
 
 const cv = document.getElementById('cv'), hudLog = document.getElementById('log'), perf = document.getElementById('perf');
 window.onerror = function(m, u, l, c){ try{ document.getElementById('log').textContent='❌ '+m+' @'+(l||'')+':'+(c||''); }catch(e){} };
@@ -22,13 +25,13 @@ addEventListener('unhandledrejection', e=>{ try{ document.getElementById('log').
 /* ★ 画质档：APK 内是 file:// → 资源本地、零流量 → 直接顶级画质；网页版保守 */
 const ULTRA = (location.protocol === 'file:') || /android_asset/i.test(location.href);
 window.__ULTRA = ULTRA;
-const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: false, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: EMPTY_MAP && !ASH_MAP, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, ULTRA ? 2.0 : 1.5));
-renderer.shadowMap.enabled = ULTRA;    // ★ APP：开 4096 真阴影；网页：接地影
+renderer.shadowMap.enabled = ULTRA || !!ASH_MAP;
 renderer.shadowMap.type = ULTRA ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
 if (THREE.ACESFilmicToneMapping) renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = ASH_MAP ? 1.12 : EMPTY_MAP ? 1.3 : 1.05;
 
 const scene = new THREE.Scene();   // 不用距离雾（正交下会整片变黑）
 
@@ -40,7 +43,7 @@ if (window.__LPOOL) window.__LPOOL.attach(scene);
 const cubeRT = new THREE.WebGLCubeRenderTarget(128);
 const cubeCam = new THREE.CubeCamera(0.5, 400, cubeRT);
 cubeCam.position.set(36, 3.0, 34); scene.add(cubeCam);
-scene.background = new THREE.Color(0x05070f);
+scene.background = new THREE.Color(ASH_MAP ? 0x171d1b : EMPTY_MAP ? 0xc8e3f2 : 0x05070f);
 // 注意：正交相机在 ~260 单位外，距离雾会把整个场景吃掉 → 不用距离雾
 
 /* ---------------- 相机（正交 · 45° 锁死 · 像素级对齐 2D iso） ---------------- */
@@ -53,7 +56,7 @@ let CAM_MODE = 'hd2d';
 // ★ 透视专用（俯视玩家）
 const camPS = { yaw: 0.9, pitch: -0.32, dist: 6.0 };   // ★ 之前那个透视版本（复用）
 function CAM() { return CAM_MODE === 'persp' ? camP : cam; }
-const camTarget = new THREE.Vector3(36, 0, 30);
+const camTarget = new THREE.Vector3(spawn.x, ASH_MAP ? 1.05 : 0, spawn.z);
 const reflCam = new THREE.OrthographicCamera(-1,1,1,-1,100,520);
 let reflRT = null;
 const groundMeshes = []; let waterMesh = null;
@@ -66,6 +69,10 @@ function resize() {
   // 关键：让 1 世界单位 X = TW/2 像素（与 2D 菱形完全同尺度）
   hw = 0.7071 * W / TW / zoomH;                    // ★ zoomH 越大 = 视野越小 = 放大
   vh = hw * H / W;
+  if (ASH_MAP) {
+    vh = Math.max(10.4, 7.4 * H / W) / zoomH;
+    hw = vh * W / H;
+  }
   if (zoomW > 0) hw = zoomW * 0.7071 * W / TW / 1; // ★ zoomW 独立控制宽度（0=自适应）
   cam.left = -hw; cam.right = hw; cam.top = vh; cam.bottom = -vh;
   cam.updateProjectionMatrix();
@@ -84,12 +91,29 @@ function resize() {
 /* ---------------- 材质 ---------------- */
 const L = new THREE.TextureLoader();
 const TEX_CACHE = {};
+const DAYLIGHT_TEXTURE_COLORS = { albedo: '#535d72', normal: '#8080ff', rough: '#ffffff' };
+const DAYLIGHT_TEXTURE_IMAGES = {};
+function daylightTextureImage(kind) {
+  if (!DAYLIGHT_TEXTURE_IMAGES[kind]) {
+    const image = document.createElement('canvas');
+    image.width = image.height = 1;
+    const ctx = image.getContext('2d');
+    ctx.fillStyle = DAYLIGHT_TEXTURE_COLORS[kind];
+    ctx.fillRect(0, 0, 1, 1);
+    DAYLIGHT_TEXTURE_IMAGES[kind] = image;
+  }
+  return DAYLIGHT_TEXTURE_IMAGES[kind];
+}
 function loadTex(name, kind) {
   const key = name + '|' + kind;
   if (TEX_CACHE[key]) return TEX_CACHE[key];
   const url = kind === 'albedo' ? ('assets/art/tex/' + name + '.jpg')
             : ('assets/art/tex/' + name + '_' + (kind === 'normal' ? 'n' : 'r') + '.jpg');
   const t = L.load(url);
+  if (EMPTY_MAP && !t.image) {
+    t.image = daylightTextureImage(kind);
+    t.needsUpdate = true;
+  }
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (kind === 'albedo' && THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding;
   t.anisotropy = Math.min(ULTRA ? 16 : 8, (renderer.capabilities && renderer.capabilities.getMaxAnisotropy) ? renderer.capabilities.getMaxAnisotropy() : 8);
@@ -120,20 +144,21 @@ const GI_SLABS = GI_SLAB_Y.length;
 const GI_YMAX = GI_SLAB_Y[GI_SLABS - 1];
 function bakeGI(){
   const em=[];   // [格X, 格Z, 世界Y, r, g, b, 强度]
-  for(let v=0;v<MH;v++)for(let u=0;u<MW;u++){
-    const t=at(u,v);
-    if(t===T.LAMP) em.push([u+.5,v+.5, 4.5, 1.00,0.60,0.26, 1.0]);
-    else if(t===T.FOUNTAIN) em.push([u+.5,v+.5, 0.6, 0.30,0.55,0.95, 0.7]);
-    else if(t===T.ALTAR) em.push([u+.5,v+.5, 1.0, 0.55,0.35,1.00, 0.8]);
-    else if(t===T.CAULDRON) em.push([u+.5,v+.5, 1.0, 1.00,0.42,0.14, 0.8]);
+  if (!EMPTY_MAP) {
+    for(let v=0;v<MH;v++)for(let u=0;u<MW;u++){
+      const t=at(u,v);
+      if(t===T.LAMP) em.push([u+.5,v+.5, 4.5, 1.00,0.60,0.26, 1.0]);
+      else if(t===T.FOUNTAIN) em.push([u+.5,v+.5, 0.6, 0.30,0.55,0.95, 0.7]);
+      else if(t===T.ALTAR) em.push([u+.5,v+.5, 1.0, 0.55,0.35,1.00, 0.8]);
+      else if(t===T.CAULDRON) em.push([u+.5,v+.5, 1.0, 1.00,0.42,0.14, 0.8]);
+    }
+    const NEO=[[1.0,0.28,0.62],[0.24,0.86,1.0],[1.0,0.72,0.24],[0.52,1.0,0.46]];
+    BUILDINGS.forEach((b,i)=>{ const c=NEO[i%NEO.length]; em.push([b.x-0.6, b.y+b.h/2, 4.2, c[0],c[1],c[2], 1.2]); });
+    /* 屋台灯笼与主路两侧暖光 */
+    const _YZ = (window.__STREET && window.__STREET.z) || 62;
+    for (let _i = 0; _i < 6; _i++) em.push([8 + _i * 6, _YZ + (_i % 2 ? 2.4 : -2.0), 2.0, 1.0, 0.70, 0.38, 1.1]);
+    for (let _k = 0; _k <= 6; _k += 2) em.push([4 + _k * 6, _YZ + 2.2, 2.6, 1.0, 0.78, 0.48, 0.75]);
   }
-  const NEO=[[1.0,0.28,0.62],[0.24,0.86,1.0],[1.0,0.72,0.24],[0.52,1.0,0.46]];
-  BUILDINGS.forEach((b,i)=>{ const c=NEO[i%NEO.length]; em.push([b.x-0.6, b.y+b.h/2, 4.2, c[0],c[1],c[2], 1.2]); });
-  /* ★ 屋台灯笼 + 沿街暖光也烘进去（运行时零开销的"顶级暖色池"） */
-  const _YZ = (window.__STREET && window.__STREET.z) || 62;
-  for (let _i = 0; _i < 6; _i++) em.push([8 + _i * 6, _YZ + (_i % 2 ? 2.4 : -2.0), 2.0, 1.0, 0.70, 0.38, 1.1]);
-  /* ★ 主路两侧暖光带（让街道"有灯"而非死黑） */
-  for (let _k = 0; _k <= 6; _k += 2) em.push([4 + _k * 6, _YZ + 2.2, 2.6, 1.0, 0.78, 0.48, 0.75]);
 
   /* 2× 分辨率；4 个高度层竖排成一张图集 → 贴图尺寸 GIW × (GIH×GI_SLABS) */
   /* ★ 优化：遮挡检测只与水平方向有关 → 每盏灯只算一次，4 层共用（省 4× 时间） */
@@ -294,14 +319,17 @@ function buildGround() {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
     geo.setIndex(g.idx);
     geo.computeVertexNormals();
-    const mat = pbrMat(name); injectGround(mat); mat.side = THREE.DoubleSide;
+    const mat = pbrMat(name);
+    if (!EMPTY_MAP) injectGround(mat);
+    mat.side = THREE.DoubleSide;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     scene.add(mesh); groundMeshes.push(mesh);
   }
   return waterCells;
 }
-const WATER_CELLS = buildGround();
+const WATER_CELLS = ASH_MAP ? [] : buildGround();
+const ashWorld = ASH_MAP?.create(THREE, scene);
 
 /* ---------------- 水面：独立半透明高光面 ---------------- */
 (function buildWater() {
@@ -599,6 +627,7 @@ function buildBuildings() {
 
 /* ---------------- 地面柔光池（灯/霓虹在湿地上的柔光，不立光柱）---------------- */
 (function buildLightPools(){
+  if (EMPTY_MAP) return;
   const c=document.createElement('canvas'); c.width=c.height=128; const g2=c.getContext('2d');
   const gr=g2.createRadialGradient(64,64,0,64,64,64);
   gr.addColorStop(0,'rgba(255,255,255,0.55)'); gr.addColorStop(0.35,'rgba(255,255,255,0.20)'); gr.addColorStop(1,'rgba(255,255,255,0)');
@@ -618,11 +647,15 @@ function buildBuildings() {
   BUILDINGS.forEach((b,i)=>pool(b.x-1.2, b.y+b.h/2, NEO[i%4], 5.0));
 })();
 
-/* ---------------- 光照（★ 移植《极限刹车》夜城氛围：暖暮色半球光 + 强暖主光） ---------------- */
-const hemi = new THREE.HemisphereLight(0xffd2b0, 0x2a2430, 1.05);
+/* ---------------- 光照 ---------------- */
+const hemi = EMPTY_MAP
+  ? new THREE.HemisphereLight(0xf4faff, 0xb5bec9, 1.75)
+  : new THREE.HemisphereLight(0xffd2b0, 0x2a2430, 1.05);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffc79a, 1.65);
-sun.position.set(-30, 50, 26);      // 暮色角度，但抬高一点 → 别让正面全黑
+const sun = EMPTY_MAP
+  ? new THREE.DirectionalLight(0xfff1d9, 3.2)
+  : new THREE.DirectionalLight(0xffc79a, 1.65);
+sun.position.set(-30, EMPTY_MAP ? 100 : 50, 26);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);   // ★ 4096 太重→2048（视觉几乎无差，帧率翻倍）
 sun.shadow.camera.near = 1; sun.shadow.camera.far = 400;
@@ -635,20 +668,108 @@ scene.add(sun); scene.add(sun.target);
 // 冷色补光（拉开冷暖对比，让 PBR 地面/木屋顶更有层次）
 const fill = new THREE.DirectionalLight(0x6a7ab0, 0.22);
 fill.position.set(30, 40, 30); scene.add(fill);
+if (ASH_MAP) {
+  hemi.color.setHex(0xadbbb7);
+  hemi.groundColor.setHex(0x594b40);
+  hemi.intensity = 1.13;
+  sun.color.setHex(0xd0d9d6);
+  sun.intensity = 1.42;
+  sun.position.set(4, 45, 14);
+  sun.target.position.set(40, 0, 33);
+  if (matchMedia('(max-width: 620px)').matches) sun.shadow.mapSize.set(1024, 1024);
+  fill.intensity = 0.27;
+}
 
-/* ---------------- 角色（2D 立绘 + 8 方向） ---------------- */
+/* ---------------- 角色（鹤允 64 向，旧地图 8 向） ---------------- */
 const DIRS = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'];
 const CH_ANG = { S: 0, SE: 45, E: 90, NE: 135, N: 180, NW: 225, W: 270, SW: 315 };
+const CH_BASE = EMPTY_MAP ? 'assets/art/ch/topdown/heyun/' : 'assets/art/ch/';
+const WALK_FRAMES = 4;
 const CH = {};
-DIRS.forEach(d => { const t = L.load('assets/art/ch/dir_' + d + '.png'); if (THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding; CH[d] = t; });
+const CH_WALK = {};
+const HEYUN_DIRECTIONS = 64;
+const HEYUN_DIRECTIONS_PER_PAGE = 8;
+const heyunAtlasPages = [];
+// 浏览器从 file:// 打开时，用内嵌图像数据上传 WebGL 纹理。
+const localHeroFrames = EMPTY_MAP && location.protocol === 'file:' ? new Promise(resolve => {
+  const script = document.createElement('script');
+  script.src = CH_BASE + 'file-frames.js';
+  script.onload = () => resolve(window.HEYUN_FILE_FRAMES);
+  script.onerror = () => resolve(null);
+  document.head.append(script);
+}) : null;
+function loadHeroTexture(file) {
+  const url = CH_BASE + file + '.png';
+  const texture = localHeroFrames ? new THREE.Texture() : L.load(url);
+  if (localHeroFrames) {
+    localHeroFrames.then(frames => {
+      new THREE.ImageLoader().load(frames?.[file] || url, image => {
+        texture.image = image;
+        texture.needsUpdate = true;
+      });
+    });
+  }
+  if (THREE.sRGBEncoding) texture.encoding = THREE.sRGBEncoding;
+  return texture;
+}
+for (const dir of DIRS) {
+  CH[dir] = loadHeroTexture((EMPTY_MAP ? 'idle/' : '') + 'dir_' + dir);
+  if (EMPTY_MAP) {
+    CH_WALK[dir] = Array.from({ length: WALK_FRAMES }, (_, i) => loadHeroTexture('walk/dir_' + dir + '_0' + (i + 1)));
+  }
+}
 function dirFromAngle(a) { a = ((a % 360) + 360) % 360; let best = 'S', bd = 999; for (const d of DIRS) { const k = Math.abs(((CH_ANG[d] - a + 540) % 360) - 180); if (k < bd) { bd = k; best = d; } } return best; }
 
-const hero = { x: 36.5, y: 58, dir: 'S', t: 0, speed: 5.2, vx: 0, vy: 0 };
+function loadHeyunAtlas(page) {
+  if (heyunAtlasPages[page]) return heyunAtlasPages[page];
+
+  const texture = new THREE.Texture();
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  if (THREE.sRGBEncoding) texture.encoding = THREE.sRGBEncoding;
+  heyunAtlasPages[page] = texture;
+
+  const base = CH_BASE + 'directions64/';
+  const loadImage = url => {
+    new THREE.ImageLoader().load(url, image => {
+      texture.image = image;
+      texture.needsUpdate = true;
+    });
+  };
+  if (location.protocol === 'file:') {
+    const script = document.createElement('script');
+    script.src = base + 'file-atlas-' + page + '.js';
+    script.onload = () => {
+      const url = window.HEYUN_ATLAS_FILES?.[page];
+      if (url) {
+        delete window.HEYUN_ATLAS_FILES[page];
+        loadImage(url);
+      }
+      script.remove();
+    };
+    script.onerror = () => script.remove();
+    document.head.append(script);
+  } else {
+    loadImage(base + 'atlas-' + page + '.png');
+  }
+  return texture;
+}
+
+const hero = { x: spawn.x, y: spawn.z, dir: 'S', facing: 0, t: 0, speed: 5.2, vx: 0, vy: 0, hp: 100, maxHp: 100 };
+function setHeroFacing(angle) {
+  hero.dir = dirFromAngle(angle);
+  if (EMPTY_MAP) {
+    const index = Math.round(angle * HEYUN_DIRECTIONS / 360);
+    hero.facing = ((index % HEYUN_DIRECTIONS) + HEYUN_DIRECTIONS) % HEYUN_DIRECTIONS;
+  }
+}
+if (EMPTY_MAP) loadHeyunAtlas(0);
+let walkPhase = 0;
 window.__hero = hero;
 /* ★ 角色改为「吃光的公告板」：采样烘焙 GI + 方向光 + 边缘光 → 与场景交互 */
 CH.S.anisotropy = 8; CH.S.minFilter = THREE.LinearMipmapLinearFilter;
-const heroUni = { uMap:{value:CH.S}, uGI:{value:GI_TEX}, uGIk:{value:0.55}, uRimK:{value:0.28}, uAmbK:{value:0.06} };
-const HERO_H = 118 / UNIT_PX, HERO_W = HERO_H * 0.56;   // ★ 加大
+const heroUni = { uMap:{value:CH.S}, uFrame:{value:new THREE.Vector4(0, 0, 1, 1)}, uGI:{value:GI_TEX}, uGIk:{value:0.55}, uRimK:{value:0.28}, uAmbK:{value:EMPTY_MAP ? 0.12 : 0.06} };
+const HERO_H = 118 / UNIT_PX, HERO_W = HERO_H * (EMPTY_MAP ? 186 / 300 : 0.56);
 const heroMat = new THREE.ShaderMaterial({
   transparent:true, depthWrite:true, uniforms: heroUni,
   vertexShader:`varying vec2 vUv; varying vec3 vWP;
@@ -656,11 +777,12 @@ const heroMat = new THREE.ShaderMaterial({
       gl_Position=projectionMatrix*viewMatrix*wp; }`,
   fragmentShader:`
     uniform sampler2D uMap,uGI;
+    uniform vec4 uFrame;
     uniform float uGIk,uRimK,uAmbK;
     varying vec2 vUv; varying vec3 vWP;
     float lumOf(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
     void main(){
-      vec4 t = texture2D(uMap, vUv);
+      vec4 t = texture2D(uMap, uFrame.xy + vUv * uFrame.zw);
       if(t.a < 0.35) discard;
       float tl = lumOf(t.rgb);
       vec3 gi = texture2D(uGI, vWP.xz/vec2(${MW}.0,${MH}.0)).rgb;
@@ -674,8 +796,6 @@ const heroMat = new THREE.ShaderMaterial({
 });
 const heroGeo = new THREE.PlaneGeometry(HERO_W, HERO_H); heroGeo.translate(0, HERO_H/2, 0);  // 原点=脚底
 const heroMesh = new THREE.Mesh(heroGeo, heroMat);
-heroMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), CAM_DIR);
-const HERO_Q0 = heroMesh.quaternion.clone();   // ★ 正交模式的原始朝向（切回时恢复，保证一模一样）
 heroMesh.position.set(hero.x, 0, hero.y); scene.add(heroMesh);
 
 /* ==========================================================
@@ -718,12 +838,54 @@ function addContact(x,z,r,op){ const m=new THREE.Mesh(new THREE.PlaneGeometry(r,
   m.rotation.x=-Math.PI/2; m.position.set(x, 0.03, z); scene.add(m); return m; }
 
 
-/* ---------------- 输入（键盘 + 虚拟摇杆） ---------------- */
-const keys = {};
-addEventListener('keydown', e => keys[e.key.toLowerCase()] = 1);
-addEventListener('keyup', e => keys[e.key.toLowerCase()] = 0);
+/* ---------------- 输入（键盘、鼠标、虚拟摇杆） ---------------- */
+const forwardKeys = new Set();
+const ashKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
+function getForwardKey(e) {
+  const key = e.code || e.key;
+  if (ASH_MAP) return ashKeys.has(key) ? key : null;
+  if (key === 'KeyW' || key === 'w' || key === 'W') return 'KeyW';
+  return key === 'ArrowUp' ? key : null;
+}
+addEventListener('keydown', e => {
+  const key = getForwardKey(e);
+  if (!key || e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+  forwardKeys.add(key);
+  e.preventDefault();
+});
+addEventListener('keyup', e => forwardKeys.delete(getForwardKey(e)));
+const mouseFacing = { active: false, x: 0, y: 0 };
+const heroScreenPosition = new THREE.Vector3();
+const mouseAim = new THREE.Vector2();
+const mouseCameraDirection = new THREE.Vector3();
+function trackMouseFacing(e) {
+  mouseFacing.active = e.pointerType === 'mouse';
+  if (!mouseFacing.active) return;
+  mouseFacing.x = e.clientX;
+  mouseFacing.y = e.clientY;
+}
+addEventListener('pointermove', trackMouseFacing);
+addEventListener('pointerdown', trackMouseFacing);
+addEventListener('pointerout', e => {
+  if (e.pointerType === 'mouse' && !e.relatedTarget) mouseFacing.active = false;
+});
+addEventListener('blur', () => {
+  mouseFacing.active = false;
+  forwardKeys.clear();
+});
+function readMouseAim(camera) {
+  const rect = cv.getBoundingClientRect();
+  camera.updateMatrixWorld();
+  heroMesh.updateMatrixWorld();
+  heroMesh.localToWorld(heroScreenPosition.set(0, HERO_H / 2, 0)).project(camera);
+  const dx = mouseFacing.x - (rect.left + (heroScreenPosition.x + 1) * rect.width / 2);
+  const dy = mouseFacing.y - (rect.top + (1 - heroScreenPosition.y) * rect.height / 2);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.hypot(dx, dy) < 12) return false;
+  mouseAim.set(dx, dy);
+  return true;
+}
 const jo = { x: 0, y: 0, on: false, id: null }, joEl = document.getElementById('joy');
-const IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+const IS_TOUCH = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
 if (IS_TOUCH) joEl.style.display = 'block';
 function joyMove(t) {
   const r = joEl.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -733,34 +895,24 @@ function joyMove(t) {
 }
 joEl.addEventListener('touchstart', e => { jo.on = true; jo.id = e.changedTouches[0].identifier; joyMove(e.changedTouches[0]); e.preventDefault(); }, { passive: false });
 joEl.addEventListener('touchmove', e => { if (!jo.on) return; const t = [...e.changedTouches].find(x => x.identifier === jo.id); if (t) { joyMove(t); e.preventDefault(); } }, { passive: false });
-joEl.addEventListener('touchend', () => { jo.on = false; jo.x = jo.y = 0; joEl.querySelector('.k').style.transform = ''; });
+function stopJoystick() { jo.on = false; jo.x = jo.y = 0; joEl.querySelector('.k').style.transform = ''; }
+joEl.addEventListener('touchend', stopJoystick);
+joEl.addEventListener('touchcancel', stopJoystick);
 
-const CAMP_W = (window.TileWorld && window.TileWorld.MW) ? window.TileWorld.MW : 72;   // ★ octo 的 TW 是瓦片尺寸，不能拿它取 MW
-const solid = (x, y) => {
-  // ★ 水也能走（这个世界不设死路，谁也卡不住）
-  // ★ 公路/赛道区：强制可走（它在地图外，不这么判会被 TileWorld 当墙 → 传送过去动不了）
-  var _RS = window.__RACE_STRIP;
-  if (_RS && _RS.inStrip && _RS.inStrip(x, y)) return false;
-  // ★ 玩家建造的方块要挡路（联机共享建筑必须有碰撞，否则只是贴纸）
-  // ★★ 但必须防"被自己/别人围死"：只要玩家当前所在格有方块，所有方块一律不挡 →
-  //     玩家一定能走出来，绝不可能卡死。
-  if (window.SHOOTER && window.SHOOTER.Build && window.SHOOTER.Build.solidAt) {
-    try {
-      var B = window.SHOOTER.Build;
-      if (B.solidAt(hero.x, hero.y)) return false;      // 已在方块内 → 一律放行（脱困）
-      if (B.solidAt(x, y)) return true;
-    } catch (e) {}
+function tryMove(nx, ny) {
+  if (ASH_MAP) {
+    const position = ASH_MAP.move(hero.x, hero.y, nx - hero.x, ny - hero.y);
+    hero.x = position.x;
+    hero.y = position.z;
+  } else {
+    if (!TileWorld.isSolid(nx, hero.y)) hero.x = nx;
+    if (!TileWorld.isSolid(hero.x, ny)) hero.y = ny;
   }
-  if (x < CAMP_W) return TileWorld.isSolid(x, y);          // 营地：原版碰撞
-  var C = window.__CITY3D;                                  // 城市：用 arena3d 的地形（墙/楼挡人，城门可进）
-  if (C && C.Ground) { try { return (C.Ground.h(x - CAMP_W, y) > 1.0); } catch (e) { return false; } }
-  return false;
-};
-function tryMove(nx, ny) { if (!solid(nx, hero.y)) hero.x = nx; if (!solid(hero.x, ny)) hero.y = ny; }
+}
 function say(t) { hudLog.innerHTML = t; }
 
 /* ---------------- 后处理：Bloom + TiltShift + Grade ---------------- */
-const fxOn = { v: true };
+const fxOn = { v: !EMPTY_MAP };
 let rtScene, rtBright, rtBlur, mBright, mBlurX, mBlurY, mComp, quad, quadScene, quadCam;
 function initFX() {
   const opt = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
@@ -794,19 +946,19 @@ initFX();
 function blit(mat) { quad.material = mat; renderer.render(quadScene, quadCam); }
 
 /* ---------------- 构建场景 ---------------- */
-const nRealTrees = placeTrees();
-const nProps = buildProps();
-const nBld = buildBuildings();
+const nRealTrees = EMPTY_MAP ? 0 : placeTrees();
+const nProps = EMPTY_MAP ? 0 : buildProps();
+const nBld = EMPTY_MAP ? 0 : buildBuildings();
 
 /* ★★ 周边街坊配套：石板路 / 路灯 / 栅栏 / 盆栽 / 招牌（对齐 AI 概念图的街景） ★★ */
 (function buildStreets() {
+  const R = BUILDINGS;
+  if (!R.length) return;
   const stoneP = pbrMat('stone'); stoneP.roughness = 0.9; stoneP.metalness = 0.04;
   const beamM = new THREE.MeshStandardMaterial({ color: 0x8a6a44, roughness: 0.85, emissive: 0x2a1a0a, emissiveIntensity: 0.6 });
   const lampM = new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffb45a, emissiveIntensity: 3.4, roughness: 0.5 });
   const potM  = pbrMat('stone'); potM.roughness = 0.95;
   const folM  = new THREE.MeshStandardMaterial({ map: L.load('assets/art/tex/foliage.jpg'), roughness: 0.9, side: THREE.DoubleSide });
-  const R = BUILDINGS;
-  if (!R.length) return;
   // 沿所有建筑南侧铺一条石板路（横向贯通）
   let minx = 1e9, maxx = -1e9, zz = -1e9;
   R.forEach(function (b) { minx = Math.min(minx, b.x); maxx = Math.max(maxx, b.x + b.w); zz = Math.max(zz, b.y + b.h); });
@@ -845,6 +997,7 @@ const nBld = buildBuildings();
 /* ★★ 花火大会：星空 + 烟花 + 运河 + 鸟居 + 石拱桥 + 天际线 + 人海 ★★ */
 var FIREWORKS = { pool: [], active: [], timer: 1.5 };
 (function buildMatsuri() {
+  if (EMPTY_MAP) return;
   const RND = (a, b) => a + Math.random() * (b - a);
   const stoneM = pbrMat('stone'); stoneM.roughness = 0.92; stoneM.metalness = 0.04;
   const woodM  = pbrMat('planks'); woodM.roughness = 0.85;
@@ -1058,6 +1211,7 @@ function updateFireworks(dt) {
 /* ★★ 昭和横丁 · 屋台街（高密度小店 + 老板NPC + 飘动幌子 + 烟火气）★★ */
 var SMOKES = [], FLAGS = [];
 (function buildYatai() {
+  if (EMPTY_MAP) return;
   const NPC_DIRS = ['S', 'SE', 'E', 'SW', 'S'];
   const NPC_T = NPC_DIRS.map(function (d) { var t = L.load('assets/art/ch/dir_' + d + '.png'); if (THREE.sRGBEncoding) t.encoding = THREE.sRGBEncoding; return t; });
   function warmM(name, hex, k, col) { var m = pbrMat(name); m.emissive.setHex(hex); m.emissiveIntensity = k; if (col) m.color.setHex(col); return m; }
@@ -1127,71 +1281,79 @@ var SMOKES = [], FLAGS = [];
   window.__YATAI = N;
   say('🏮 昭和横丁：' + N + ' 家屋台 + ' + (N) + ' 位老板已开张');
 })();
-if (IS_TOUCH) document.getElementById('tipTxt').textContent = '左下摇杆移动 · 真 3D 地面 + 真阴影';
-say('🌍 3D 世界：真 3D 树 ' + nRealTrees + ' · 道具 ' + nProps + ' · 建筑 ' + nBld);
+if (IS_TOUCH) document.getElementById('tipTxt').textContent = '拖动左下角摇杆移动';
+if (!EMPTY_MAP) say('🌍 3D 世界：真 3D 树 ' + nRealTrees + ' · 道具 ' + nProps + ' · 建筑 ' + nBld);
 
 /* ---------------- 主循环 ---------------- */
-let last = performance.now(), frames = 0, lastF = last, fps = 0;
+let last = null, frames = 0, lastF = performance.now(), fps = 0;
 function loop(now) {
-  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  const dt = Math.max(0, Math.min((now - (last ?? now)) / 1000, 0.05)); last = now;
 
+  const activeCamera = CAM();
+  const mouseAvailable = mouseFacing.active && !jo.on;
+  const mouseAimReady = mouseAvailable && readMouseAim(activeCamera);
+  const forwardHeld = forwardKeys.has('KeyW') || forwardKeys.has('ArrowUp');
   let mx = 0, my = 0;
-  if (keys['a'] || keys['arrowleft']) mx -= 1;
-  if (keys['d'] || keys['arrowright']) mx += 1;
-  if (keys['w'] || keys['arrowup']) my -= 1;
-  if (keys['s'] || keys['arrowdown']) my += 1;
+  if (forwardHeld && mouseAvailable) {
+    if (mouseAimReady) {
+      // 补偿俯视造成的纵向压缩，让世界移动方向对准屏幕上的鼠标。
+      const pitchScale = Math.max(0.2, Math.abs(activeCamera.getWorldDirection(mouseCameraDirection).y));
+      const dx = mouseAim.x * pitchScale;
+      const length = Math.hypot(dx, mouseAim.y);
+      mx = dx / length;
+      my = mouseAim.y / length;
+    }
+  } else if (ASH_MAP) {
+    mx = Number(forwardKeys.has('KeyD') || forwardKeys.has('ArrowRight')) - Number(forwardKeys.has('KeyA') || forwardKeys.has('ArrowLeft'));
+    my = Number(forwardKeys.has('KeyS') || forwardKeys.has('ArrowDown')) - Number(forwardHeld);
+  }
   if (jo.on) { mx = jo.x; my = jo.y; }
   // ★ 模拟量移动：轻推慢走、重推快跑、松手有惯性（可微调）
   let inX = mx, inY = my;
   const mag = Math.min(1, Math.hypot(inX, inY));
   if (mag > 0.02) {
-    inX /= Math.max(Math.hypot(inX, inY), 1e-4); inY /= Math.max(Math.hypot(inX, inY), 1e-4);
+    const length = Math.hypot(inX, inY);
+    inX /= length;
+    inY /= length;
   } else { inX = inY = 0; }
   // 目标速度：幅度 0~1 平方 → 低推极慢（微调），满推 = hero.speed
   const curve = mag * mag;
-  const DRIVE = window.__DRIVE;
-  const driving = !!(DRIVE && DRIVE.on);
-  const spdMul = driving ? 3.4 : 1;                  // ★ 开车：速度 ×3.4
-  const tvx = inX * hero.speed * spdMul * curve, tvy = inY * hero.speed * spdMul * curve;
-  const accel = (mag > 0.02 ? (driving ? 2.6 : 9.0) : (driving ? 1.2 : 14.0)) * dt;   // ★ 开车：大惯性
-  hero.vx += (tvx - hero.vx) * Math.min(1, accel);
-  hero.vy += (tvy - hero.vy) * Math.min(1, accel);
+  const followMouse = mouseAvailable && !charReady;
+  const tvx = inX * hero.speed * curve, tvy = inY * hero.speed * curve;
+  const accel = Math.min(1, (mag > 0.02 ? 9 : 14) * dt);
+  if (forwardHeld && mouseAimReady) {
+    // 平滑加速，转向时沿新的方向保持速度，避免转身后仍往旧方向滑。
+    const previousSpeed = Math.hypot(hero.vx, hero.vy);
+    const speed = previousSpeed + (hero.speed - previousSpeed) * accel;
+    hero.vx = inX * speed;
+    hero.vy = inY * speed;
+  } else {
+    hero.vx += (tvx - hero.vx) * accel;
+    hero.vy += (tvy - hero.vy) * accel;
+  }
   const sp = Math.hypot(hero.vx, hero.vy);
+  const fromX = hero.x, fromZ = hero.y;
   if (sp > 0.02) {
     // ★ 统一旋转式：_a = 相机水平朝向（正交=45°原样；透视=camPS.yaw+180°，与 camDir 定义对齐）
     const _a = (CAM_MODE === 'persp') ? (camPS.yaw + Math.PI) : (Math.PI / 4);
     const _ca = Math.cos(_a), _sa = Math.sin(_a);
     const wx = hero.vx * _ca + hero.vy * _sa, wz = -hero.vx * _sa + hero.vy * _ca;   // ★ 前进→相机朝前，右移→相机右
     tryMove(hero.x + wx * dt, hero.y + wz * dt);
-    if (CAM_MODE === 'persp') {
-      // ★ 透视：按「移动方向 vs 相机朝向」选立绘（远离相机=背面/后脑勺，朝向相机=正面）
-      const moveAng = Math.atan2(wx, wz) * 180 / Math.PI;
-      const rel = moveAng - (camPS.yaw + Math.PI) * 180 / Math.PI;   // ★ 与移动同一基准(+π)，否则朝向差 180°
-      hero.dir = dirFromAngle(((180 - rel) % 360 + 360) % 360);
-    } else {
-      const scrAng = Math.atan2(hero.vy, hero.vx) * 180 / Math.PI;
-      hero.dir = dirFromAngle(90 - scrAng);      // 正交：原样（一模一样）
+    if (!followMouse) {
+      if (CAM_MODE === 'persp' && !EMPTY_MAP) {
+        // 旧地图透视模式按移动方向与相机朝向的夹角选图。
+        const moveAng = Math.atan2(wx, wz) * 180 / Math.PI;
+        const rel = moveAng - (camPS.yaw + Math.PI) * 180 / Math.PI;
+        setHeroFacing(180 - rel);
+      } else {
+        setHeroFacing(Math.atan2(hero.vx, hero.vy) * 180 / Math.PI);
+      }
     }
     hero.t += dt * (0.4 + 1.2 * Math.min(1, sp / hero.speed));
   }
-  if (CH[hero.dir] && heroUni.uMap.value !== CH[hero.dir]) { heroUni.uMap.value = CH[hero.dir]; }
-  const bob = sp > 0.12 ? Math.abs(Math.sin(hero.t * 9)) * 3.0 : 0;                 // 走动起伏
-  const breathe = Math.sin(now/1000 * 2.2) * 0.018;                                  // 待机呼吸
-  // ★ 开车：车辆跟随玩家位置与朝向（视觉上「你在开车」）
-  if (driving && DRIVE.car) {
-    var _cm = DRIVE.car.mesh;
-    _cm.position.set(hero.x, 0, hero.y);
-    if (sp > 0.35) {
-      var _a2 = (CAM_MODE === 'persp') ? (camPS.yaw + Math.PI) : (Math.PI / 4);
-      var _wx = hero.vx * Math.cos(_a2) + hero.vy * Math.sin(_a2), _wz = -hero.vx * Math.sin(_a2) + hero.vy * Math.cos(_a2);
-      var _tgt = Math.atan2(_wx, _wz);
-      var _d = ((_tgt - _cm.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      _cm.rotation.y += _d * Math.min(1, dt * 6);
-    }
-  }
+  const bob = !EMPTY_MAP && sp > 0.12 ? Math.abs(Math.sin(hero.t * 9)) * 3.0 : 0;
+  const breathe = EMPTY_MAP ? 0 : Math.sin(now/1000 * 2.2) * 0.018;
   try { updateFireworks(dt); } catch (e) {}
-  /* ★ NPC / 老板立绘：每帧对齐相机（和玩家 heroMesh 完全同一朝向，消除"纸片"） */
-  if (window.__NPCS) for (var _ni = 0; _ni < window.__NPCS.length; _ni++) window.__NPCS[_ni].quaternion.copy(heroMesh.quaternion);
   /* ★ 进入建筑 → 屋顶+二层淡出（HD-2D 也能看见室内；走出即恢复） */
   if (BUILDINGS && BUILDINGS.length) {
     for (var _bi = 0; _bi < BUILDINGS.length; _bi++) {
@@ -1252,13 +1414,13 @@ function loop(now) {
       R('LeftUpLeg',0); R('RightUpLeg',0); R('LeftLeg',0); R('RightLeg',0);
     }
   }
-  heroMesh.scale.set(1, 1 + breathe + (sp>0.12?0.02:0), 1);                          // 脚底为锚点
+  heroMesh.scale.set(1, 1 + breathe + (!EMPTY_MAP && sp > 0.12 ? 0.02 : 0), 1);
   if (!window.__heroContact) window.__heroContact = addContact(hero.x, hero.y, HERO_H*0.62, 0.5);
   window.__heroContact.position.set(hero.x, 0.03, hero.y);
   window.__heroContact.scale.setScalar(sp>0.12 ? 1.02 : 1.0);
 
   // 相机跟随（正交 + 45°）
-  camTarget.lerp(new THREE.Vector3(hero.x, 0, hero.y), Math.min(1, dt * 7));
+  camTarget.lerp(new THREE.Vector3(hero.x, ASH_MAP ? 1.05 : 0, hero.y), Math.min(1, dt * 7));
   cam.position.copy(camTarget).addScaledVector(CAM_DIR, 260);
   cam.lookAt(camTarget);   // ★ 正交：octo 原样（固定 45°）
   if (CAM_MODE === 'persp') {                       // ★ 透视：自由视角
@@ -1266,14 +1428,41 @@ function loop(now) {
     const fx = Math.sin(camPS.yaw) * cp, fy = sp2, fz = Math.cos(camPS.yaw) * cp;
     camP.position.set(hero.x - fx * camPS.dist, 1.5 - fy * camPS.dist, hero.y - fz * camPS.dist);
     camP.lookAt(hero.x, 1.5, hero.y);
-    heroMesh.quaternion.copy(camP.quaternion);
-  } else {
-    heroMesh.quaternion.copy(HERO_Q0);              // ★ 正交：octo 原样
   }
+  // 同时对齐相机的朝向与上下轴，让立绘在屏幕上保持竖直。
+  heroMesh.quaternion.copy(activeCamera.quaternion);
+  ashWorld?.update(dt, activeCamera, hero.x, hero.y, HERO_H, now / 1000);
+  if (followMouse && mouseAimReady) setHeroFacing(Math.atan2(mouseAim.x, mouseAim.y) * 180 / Math.PI);
+  let heroTexture = CH[hero.dir];
+  const heroFrame = heroUni.uFrame.value;
+  heroFrame.set(0, 0, 1, 1);
+  if (EMPTY_MAP) {
+    let column = 0;
+    const distance = Math.hypot(hero.x - fromX, hero.y - fromZ);
+    if (distance > dt * 0.12) {
+      column = Math.floor(walkPhase) + 1;
+      const frame = CH_WALK[hero.dir][column - 1];
+      if (frame.image) heroTexture = frame;
+      walkPhase = (walkPhase + distance * 1.6) % WALK_FRAMES;
+    } else {
+      walkPhase = 0;
+    }
+    const page = Math.floor(hero.facing / HEYUN_DIRECTIONS_PER_PAGE);
+    const atlas = loadHeyunAtlas(page);
+    if (atlas.image) {
+      const row = hero.facing % HEYUN_DIRECTIONS_PER_PAGE;
+      const columns = WALK_FRAMES + 1;
+      heroFrame.set(column / columns, 1 - (row + 1) / HEYUN_DIRECTIONS_PER_PAGE,
+        1 / columns, 1 / HEYUN_DIRECTIONS_PER_PAGE);
+      heroTexture = atlas;
+    }
+  }
+  heroUni.uMap.value = heroTexture;
+  if (window.__NPCS) for (const npc of window.__NPCS) npc.quaternion.copy(heroMesh.quaternion);
   // ★ 太阳固定在世界，不跟随玩家 → 影子锁定世界
 
   // ★ 反射探针：低频更新（跟主角）
-  if (Math.floor(now/250) !== window.__cubeT) {
+  if (!EMPTY_MAP && Math.floor(now/250) !== window.__cubeT) {
     window.__cubeT = Math.floor(now/250);
     cubeCam.position.set(Math.round(hero.x), 3.0, Math.round(hero.y));
     cubeCam.update(renderer, scene);
@@ -1290,7 +1479,7 @@ function loop(now) {
     for (const [o, v] of _saved) o.visible = v;
   }
   if (fxOn.v) {
-    renderer.setRenderTarget(rtScene); renderer.clear(); renderer.render(scene, CAM());
+    renderer.setRenderTarget(rtScene); renderer.clear(); renderer.render(scene, activeCamera);
     mBright.uniforms.tDiffuse.value = rtScene.texture;
     renderer.setRenderTarget(rtBright); blit(mBright);
     mBlurX.uniforms.tDiffuse.value = rtBright.texture; renderer.setRenderTarget(rtBlur); blit(mBlurX);
@@ -1299,22 +1488,19 @@ function loop(now) {
     if (mComp.uniforms.uHaze) mComp.uniforms.uHaze.value = (window.__fogOn ? 1 : 0);
     renderer.setRenderTarget(null); blit(mComp);
   } else {
-    renderer.setRenderTarget(null); renderer.render(scene, CAM());
+    renderer.setRenderTarget(null); renderer.render(scene, activeCamera);
   }
 
   frames++; if (now - lastF > 1000) {
     fps = frames * 1000 / (now - lastF); frames = 0; lastF = now;
     perf.textContent = W + 'x' + H + '  ' + fps.toFixed(0) + ' fps\n真3D地面 · ShadowMap · PBR · Bloom · TiltShift';
   }
-  if (window.Shooter && window.Shooter.tick) { try { window.Shooter.tick(dt); } catch (e) { window.__stErr = String((e && e.message) || e); } }
-  if (window.__CITY3D && window.__CITY3D.update) { try { window.__CITY3D.update(dt, cam.position); } catch (e) { window.__cityUpdErr = String((e && e.message) || e); } }
   /* ★ 灯光池：只点亮离玩家最近的 3 盏（把 ~18 光压成恒定 3 光） */
   if (window.__LPOOL) { try { window.__LPOOL.update(hero.x, hero.y); } catch (e) { window.__lpErr = String((e && e.message) || e); } }
   requestAnimationFrame(loop);
 }
 addEventListener('resize', resize); resize();
 
-addEventListener('keydown', function (e) { if (e.key.toLowerCase() === 'c') document.getElementById('bView').click(); });
 (function () {                                       // 透视模式：拖动转视角（正交模式不响应）
   let drag = false, lx = 0, ly = 0;
   cv.addEventListener('pointerdown', function (e) { if (CAM_MODE !== 'persp') return; drag = true; lx = e.clientX; ly = e.clientY; });
@@ -1327,15 +1513,25 @@ addEventListener('keydown', function (e) { if (e.key.toLowerCase() === 'c') docu
 })();
 
 
-var _bb = document.getElementById('bBack'); if (_bb) _bb.style.display = 'none';   // HD-2D 即主场景（空安全）
-requestAnimationFrame(loop);
-/* ★ 导出世界接口（供联机/战斗/建造等模块复用这个 HD-2D 世界） */
+let started = false;
+/* 供冒险界面与关卡地图读取世界状态。 */
 window.__OCTO = {
   scene: scene, renderer: renderer, cam: cam, camP: camP, CAM_DIR: CAM_DIR, hero: hero,
+  ashWorld,
   resize: resize, blit: blit, initFX: initFX, TW: TW, MW: MW, MH: MH,
+  start() {
+    if (started) return;
+    started = true;
+    requestAnimationFrame(loop);
+  },
   get mode() { return CAM_MODE; },
-  setMode: function (m) { if ((m === 'persp') && (camPS.pitch > -0.06 || camPS.dist < 2)) { camPS.pitch = -0.32; camPS.dist = 6.0; } CAM_MODE = (m === 'persp') ? 'persp' : 'hd2d'; var b = document.getElementById('bView'); if (b) { b.textContent = '视角：' + (CAM_MODE === 'hd2d' ? 'HD-2D' : '透视'); b.classList.toggle('on', CAM_MODE === 'persp'); } },
-  camPS: camPS,
+  setMode: function (mode) {
+    if (mode === 'persp' && (camPS.pitch > -0.06 || camPS.dist < 2)) {
+      camPS.pitch = -0.32;
+      camPS.dist = 6.0;
+    }
+    CAM_MODE = mode === 'persp' ? 'persp' : 'hd2d';
+  },
   camPS: camPS,
   look: function (dyaw, dpitch) { camPS.yaw -= dyaw; camPS.pitch = Math.max(-1.25, Math.min(-0.06, camPS.pitch + dpitch)); },   // ★ 只允许俯视（不钻地）
   getFx: function () { return fxOn.v; },

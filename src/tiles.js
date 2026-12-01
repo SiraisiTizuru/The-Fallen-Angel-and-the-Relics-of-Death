@@ -355,6 +355,8 @@
 
   // ================= 地图 =================
   // 用《学院结构设定》的真实布局：室外 / 一层 / 地下
+  const mapMode = root.document?.body?.dataset.map;
+  const empty = mapMode === 'empty' || mapMode === 'ash-crossing';
   const MW = 72, MH = 72;
   const map = new Uint8Array(MW * MH);
   const roof = new Uint8Array(MW * MH);        // 屋顶层（0=无）
@@ -366,6 +368,7 @@
   const at = (x, y) => (x < 0 || y < 0 || x >= MW || y >= MH) ? T.WALL_S : map[y * MW + x];
 
   (function buildAcademy() {
+    if (empty) { map.fill(T.PATH); return; }
     const R = hash(20260);
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) set(x, y, R() < 0.25 ? T.GRASS2 : T.GRASS);
 
@@ -646,7 +649,7 @@
   }
 
   root.TileWorld = {
-    T, TW, TH, MW, MH, SOLID, HEIGHT, PAD, GROUND_Y,
+    T, TW, TH, MW, MH, SOLID, HEIGHT, PAD, GROUND_Y, empty,
     map, at, set, isSolid, isoX, isoY, makeTile, drawTile, loadSprites, drawScene,
     TEX, loadTextures, drawGround, TEX2TILE, GROUND_OF,
     roofAt, buildings, roof, INTERACT, interactAt, buildingAt, roofAlpha, setXray, distToBuilding,

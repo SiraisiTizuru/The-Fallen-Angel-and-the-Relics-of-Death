@@ -1,226 +1,118 @@
-<!DOCTYPE html>
-<html lang="zh-CN"><head>
-<meta charset="utf-8">
-<link rel="icon" href="assets/art/icons/icon-192.png">
-<link rel="apple-touch-icon" href="assets/art/icons/icon-192.png">
-<meta name="theme-color" content="#0a0d18">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>天泪纪元 · HD-2D 3D环境</title>
-<!-- ★ 资源预加载：让浏览器提前并行抓取，不必等解析到 <script> 才请求 -->
-<link rel="preload" href="src/vendor/three.min.js?v=1792145638" as="script" crossorigin>
-<link rel="preload" href="src/shooter.js?v=1792145638" as="script">
-<link rel="preload" href="src/tiles.js?v=1792145638" as="script">
-<link rel="preload" href="src/kernel.js?v=1792145638" as="script">
-<link rel="prefetch" href="src/mqtt.js?v=1792145638" as="script">
-<link rel="prefetch" href="src/fp.js?v=1792145638" as="script">
-<link rel="prefetch" href="src/arena3d.js?v=1792145638" as="script">
-<link rel="stylesheet" href="styles/main.css"></head><body data-track="game">
-<canvas id="cv"></canvas>
-<div id="log"></div>
-<div id="joy"><div class="k"></div></div>
-<div class="tip" id="tipTxt">WASD/摇杆 移动 · 真 3D 地面 + 真阴影</div>
-<div id="perf"></div>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#171d1b">
+  <link rel="icon" href="assets/art/icons/icon-192.png">
+  <title>灰烬渡口 · 堕落天使与死亡圣器</title>
+  <link rel="stylesheet" href="styles/adventure-hud.css">
+</head>
+<body class="adventure" data-map="ash-crossing">
+  <canvas id="cv" aria-label="灰烬渡口游戏场景"></canvas>
+  <div class="adventure-shade" aria-hidden="true"></div>
+  <div id="joy"><div class="k"></div></div>
+  <div id="log" role="alert"></div>
+  <div id="perf" hidden></div>
 
-<script src="src/tiles.js?v=1792145638"></script>
-<script src="src/vendor/three.min.js?v=1792145638"></script>
-<script src="src/vendor/GLTFLoader.js?v=1792145638"></script>
-<script src="src/bake.js?v=1792145638"></script>   <!-- ★ 几何合并：把~470个Mesh固化压成~30个Draw Call -->
+  <header class="adventure-location">
+    <h1>灰烬渡口</h1>
+    <p id="ash-location" aria-live="polite">渡口营地</p>
+  </header>
 
+  <aside id="adventure-map" class="adventure-map" aria-labelledby="adventure-map-title" hidden>
+    <h2 id="adventure-map-title">灰烬渡口路线</h2>
+    <canvas id="adventure-map-chart" width="464" height="390" aria-label="营地、墓园与礼拜堂的路线"></canvas>
+    <p class="adventure-map-key"><span>当前位置</span><span>墓窖入口</span></p>
+  </aside>
 
-<script src="src/3d/tree_green.js"></script>
-<script src="src/3d/tree_sakura.js"></script>
-<script src="src/pages/index-1.js"></script><div class="hud">
-  <!-- ★ 二维码弹窗（链接转码，可长按保存 / 截图发群） -->
-  <div id="qrPanel">
-    <div class="qrbox">
-      <h3>扫码进游戏</h3>
-      <div id="qrImg"></div>
-      <div class="qrurl" id="qrUrl"></div>
-      <div class="qbtns">
-        <button id="qrCopy">📋 复制链接</button>
-        <button id="qrClose">关闭</button>
-      </div>
-      <div class="qrtip">长按二维码可保存 · 截图发群也行<br>对方扫码 → 直接进这个世界，不用输房间号</div>
+  <footer class="adventure-overlay" aria-label="冒险界面">
+    <p id="ash-hint" class="adventure-hint" aria-live="polite">沿火把照亮的泥路离开营地</p>
+    <div class="adventure-dock">
+      <section class="adventure-character" aria-label="角色状态">
+        <div class="adventure-portrait"><img src="assets/art/ch/topdown/heyun/idle/dir_S.png" alt=""></div>
+        <div class="adventure-vital">
+          <strong>鹤允</strong>
+          <div class="adventure-life"><label for="adventure-life">生命</label><span id="adventure-life-value">100 / 100</span></div>
+          <meter id="adventure-life" min="0" max="100" value="100"></meter>
+        </div>
+      </section>
+      <nav class="adventure-actions" aria-label="冒险操作">
+        <button type="button" id="adventure-map-button" class="adventure-tool adventure-tool-map" aria-controls="adventure-map" aria-expanded="false">地图 <kbd>M</kbd></button>
+        <button type="button" id="adventure-view" class="adventure-tool adventure-tool-view" aria-label="切换视角，当前为俯视" aria-pressed="false"><span id="adventure-view-label">俯视</span> <kbd>C</kbd></button>
+      </nav>
     </div>
-  </div>
+    <p id="tipTxt">W / ↑ 朝鼠标前进</p>
+  </footer>
 
-  <!-- ★ 一次性 3D 引导（点过就永久消失） -->
-  <div id="coach3d"><span class="arw"></span>点这里转视角 · 3D 模式</div>
+  <script src="src/tiles.js"></script>
+  <script src="src/vendor/three.min.js"></script>
+  <script src="src/bake.js"></script>
+  <script src="data/ash-crossing.js"></script>
+  <script src="src/ash-crossing.js"></script>
+  <script src="src/pages/index-1.js"></script>
+  <script src="src/pages/adventure-hud.js"></script>
+  <script src="src/pages/ash-crossing.js"></script>
+  <script src="src/main.js"></script>
+  <!-- 旧版联机、射击战况、沙盒建造和竞速入口已停用。对应模块保留在 src/。 -->
+</body>
+</html>
 
-  <!-- ★★ 手机：竖屏提示遮罩（横屏后自动消失，不挡操作）★★
-       竖屏时盖住画面，给两个选择：一键横屏 / 先这样玩 -->
-  <div id="rotateHint">
-    <div class="rh-ico">📱</div>
-    <div class="rh-t">请把手机横过来</div>
-    <div class="rh-s">横屏视野更宽、按钮不挤<br>点下面可以自动横屏（浏览器全屏）</div>
-    <button id="rhGo">一键横屏</button>
-    <button id="rhSkip">先这样玩</button>
-  </div>
+<!-- 原首页归档。还原原有注释时，将 &lt;!-- 和 --&gt; 还原为 HTML 注释定界符。
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#181410">
+  <link rel="icon" href="assets/art/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/art/icons/icon-192.png">
+  <title>堕落天使与死亡圣器</title>
+  <link rel="stylesheet" href="styles/adventure-hud.css">
+</head>
+<body class="adventure" data-map="empty">
+  <canvas id="cv" aria-label="营地游戏场景"></canvas>
+  <div class="adventure-shade" aria-hidden="true"></div>
+  <div id="joy"><div class="k"></div></div>
+  <div id="log" role="alert"></div>
+  <div id="perf" hidden></div>
 
-  <div id="voiceLog"></div>
-  <div class="topbar">
-    <div style="display:flex;gap:8px">
-      <div class="chip" id="netChip"><span class="dot"></span><span id="netText">离线 · 单机</span></div>
-      <div class="chip" id="visitChip" title="累计来访人数（保留消息统计，跨设备）">👣 访客 —</div>
-      <div class="chip" id="saveChip" title="你的累计战绩（存在本机）">🏆 累计击杀 0</div>
-      <div class="chip" id="modeChip" title="点这里切换玩法">🧱 沙盒</div>
-      <div class="chip" id="scoreChip">
-        <span>击杀 <b id="kKill">0</b></span><span>死亡 <b id="kDeath">0</b></span>
-        <span>积分 <b id="kScore">0</b></span><span>波次 <b id="kWave">1</b></span>
-      </div>
+  <header class="adventure-location">
+    <h1>营地</h1>
+  </header>
+
+  <aside id="adventure-map" class="adventure-map" aria-labelledby="adventure-map-title" hidden>
+    <h2 id="adventure-map-title">营地地图</h2>
+    <canvas id="adventure-map-chart" width="360" height="360" aria-label="营地边界和鹤允当前位置"></canvas>
+    <p class="adventure-map-key"><span>当前位置</span></p>
+  </aside>
+
+  <footer class="adventure-overlay" aria-label="冒险界面">
+    <div class="adventure-dock">
+      <section class="adventure-character" aria-label="角色状态">
+        <div class="adventure-portrait"><img src="assets/art/ch/topdown/heyun/idle/dir_S.png" alt=""></div>
+        <div class="adventure-vital">
+          <strong>鹤允</strong>
+          <div class="adventure-life"><label for="adventure-life">生命</label><span id="adventure-life-value">100 / 100</span></div>
+          <meter id="adventure-life" min="0" max="100" value="100"></meter>
+        </div>
+      </section>
+      <nav class="adventure-actions" aria-label="冒险操作">
+        <button type="button" id="adventure-map-button" class="adventure-tool adventure-tool-map" aria-controls="adventure-map" aria-expanded="false">地图 <kbd>M</kbd></button>
+        <button type="button" id="adventure-view" class="adventure-tool adventure-tool-view" aria-label="切换视角，当前为俯视" aria-pressed="false"><span id="adventure-view-label">俯视</span> <kbd>C</kbd></button>
+        <a class="adventure-route" href="ash-crossing.html">灰烬渡口 <span aria-hidden="true">→</span></a>
+      </nav>
     </div>
-    <div class="hrbtns">
-      <button id="bBuild" title="建造 / 拆除（点地面放置）">🔨</button>
-      <button id="b3D" title="切换 3D 透视视角">3D</button>
-      <button id="btnVoice" title="按住说话">🎤</button>
-      <button id="bChat" title="聊天">💬</button>
-      <button id="bMap" title="小地图">🗺</button>
-      <button id="bRace" title="极限刹车 · 夜景赛道">🏁</button>
-      <button id="bRoot" title="菜单">☰</button>
-    </div>
-  </div>
+    <p id="tipTxt">W / ↑ 朝鼠标前进</p>
+  </footer>
 
-  <!-- ★ 根目录式菜单：默认只有右上 4 个图标，点 ☰ 才像树一样展开 -->
-  <div id="treePanel">
-    <div class="thead">菜 单 <span id="treeClose">✕</span></div>
-    <div class="tgrp">声 音</div>
-    <div class="tleaf"><button id="bMusic" class="on">音乐:开</button><button id="bSfx" class="on">音效:开</button><button id="bVol" class="on">音量:大</button><button id="bMic" class="on">麦克风:开</button></div>
-    <div class="tgrp">显 示</div>
-    <div class="tleaf"><button id="bQual">画质:自动</button><button id="bFx">后处理</button><button id="bFog">薄雾</button></div>
-    <div class="tleaf"><button id="bRain" class="on">下雨</button><button id="bSL" class="on">探照灯</button></div>
-    <div class="tleaf"><button id="bFull">⛶ 全屏横屏</button></div>
-    <div class="tleaf"><button id="bGround">地面</button><button id="bView">视角:HD-2D</button></div>
-    <div class="tleaf"><button id="bCam">机位:居中</button><button id="bAim">辅助:关</button></div>
-    <div class="tleaf" id="distBox">高<input id="camDist" type="range" min="3" max="45" value="9">宽<input id="camHW" type="range" min="0" max="60" value="0"></div>
-    <div class="tgrp">玩 法</div>
-    <div class="tleaf"><button id="bSandbox" class="on">🧱 沙盒</button><button id="bFight">⚔ 战斗</button></div>
-    <div class="tleaf"><button id="bCine">🎬 影院模式</button><button id="bRace2">🏁 极速公路(去兜风)</button></div>
-    <div class="tgrp">世 界</div>
-    <div class="tleaf"><button id="bBoard">战况</button><button id="bHist">历史</button><button id="bVisitors">👣 访客</button><button id="bInv">邀请</button><button id="bShare">分享(0)</button></div>
-    <div class="tgrp">帮 助</div>
-    <div class="tleaf"><button id="bHelp">操作说明</button><button id="bVer">版本</button></div>
-  </div>
-
-  <div id="bossBar" style="display:none">
-    <div class="bn" id="bossName">虚空行者</div>
-    <div class="bb"><div class="bf" id="bossHpFill"></div></div>
-    <div class="bs" id="bossTag"></div>
-  </div>
-  <div id="killfeed"></div>
-  <div id="mapWrap"><canvas id="minimap" width="316" height="316"></canvas></div>
-
-  <div id="xhair">
-    <div class="l v t"></div><div class="l v b"></div><div class="l h lf"></div><div class="l h rt"></div><div class="d"></div>
-  </div>
-  <div id="hitmark">&#10005;</div>
-
-  <div id="vitals">
-    <div class="vrow"><span class="vtag">HP</span>
-      <div class="vbar"><div class="vfill hp" id="hpFill"></div><div id="hpNum">100 / 100</div></div></div>
-    <div class="vrow"><span class="vtag">护甲</span>
-      <div class="vbar"><div class="vfill ar" id="arFill"></div></div></div>
-  </div>
-
-  <div id="gunbox">
-    <div id="gunName">虚空突击步枪</div>
-    <div id="gunAmmo">30<small> / 120</small></div>
-    <div id="wlist"></div>
-  </div>
-
-  <div id="centerMsg"></div>
-  <div id="respBar"><p>阵亡 · 复活中</p><div class="rb"><div class="rf"></div></div></div>
-
-  <div id="chatWrap">
-    <div id="chatLog"></div>
-    <div id="chatBar">
-      <input id="chatInput" type="text" maxlength="90" placeholder="世界频道 · 回车发送" autocomplete="off">
-      <button id="chatSend">发送</button>
-    </div>
-  </div>
-
-  <div id="touchpad">
-    <div id="joy"><div class="k"></div></div>
-    <div id="lookZone"></div>
-    <div class="tbtn" id="btnFire">开火</div>
-    <div class="tbtn" id="btnAds">机瞄</div>
-    <div class="tbtn" id="btnJump">跳跃</div>
-    <div class="tbtn" id="btnReload">换弹</div>
-    <div class="tbtn" id="btnSwap">切枪</div>
-    <div class="tbtn" id="btnGrenade">手雷</div>
-  </div>
-
-  <!-- ★ 建造工具栏（进建造模式才出现；按钮由 Build._buildBar 动态生成） -->
-  <div id="buildBar"></div>
-
-  <div id="board">
-    <h3>战 况 记 分 板</h3>
-    <table><thead><tr><th>#</th><th>玩家</th><th>击杀</th><th>死亡</th><th>积分</th><th>PING</th></tr></thead>
-      <tbody id="boardBody"></tbody></table>
-  </div>
-
-  <div id="histPanel" style="display:none;position:absolute;right:12px;top:110px;z-index:22;width:min(44vw,430px);max-height:58vh;overflow:auto;background:rgba(10,8,22,.93);border:1px solid var(--line);border-radius:12px;padding:10px 13px;box-shadow:0 8px 30px rgba(0,0,0,.55)">
-    <h3 style="margin:0 0 8px;font-size:14px;color:#c084fc;letter-spacing:2px">📜 历 史 事 件 大 厅 <span id="histClose" style="float:right;cursor:pointer;color:#a78bfa">✕</span></h3>
-    <div id="histBody" style="font-size:12.5px;line-height:1.95;color:#d8c8ff"></div>
-  </div>
-  <link rel="stylesheet" href="styles/index-2.css">
-  <div id="dmgVig"></div>
-</div>
-<div id="driveTip" style="display:none;position:fixed;left:50%;bottom:22%;transform:translateX(-50%);z-index:35;background:rgba(12,10,22,.9);border:1px solid rgba(34,211,238,.55);border-radius:11px;padding:9px 18px;color:#dffaff;font:600 14px/1 system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.6);cursor:pointer">🚗 按 E 上车</div>
-<div id="interactTip" style="display:none;position:fixed;left:50%;bottom:16%;transform:translateX(-50%);z-index:35;background:rgba(12,10,22,.9);border:1px solid rgba(168,85,247,.5);border-radius:11px;padding:9px 18px;color:#efe6ff;font:600 14px/1 system-ui,sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.6);cursor:pointer">🎹 按 E 弹奏钢琴</div>
-<!-- ★ 视觉小说对话层（照搬原版；背景透明，能看见 3D 环境） -->
-<div id="storySceneWrap">
-  <div class="story-bg"></div>
-  <div class="story-character" id="storyCharacter"><img id="storyCharImg" alt="" style="display:none"></div>
-  <div class="dialogue-box" id="dialogueBox">
-    <div class="dialogue-name" id="dialogueName"></div>
-    <div class="dialogue-text" id="dialogueText"></div>
-    <div class="dialogue-continue">▼</div>
-  </div>
-</div>
-<div id="vnTip">💬 按 E 交谈</div>
-<div id="dmgLayer"></div><script src="src/pages/index-2.js"></script>
-<script src="src/arena3d.js?v=1792145638"></script>
-<script src="src/pages/index-3.js"></script>
-<script src="src/vendor/qrcode.js?v=1792145638"></script>
-<script src="src/mqtt.js?v=1792145638"></script>
-<script src="src/fp.js?v=1792145638"></script>
-<script src="src/hd2d_arena.js?v=1792145638"></script>
-<script src="src/shooter.js?v=1792145638"></script>
-<script src="src/racestrip.js?v=1792145638"></script>
-<script src="src/kernel.js?v=1792145638"></script>
-
-<!-- ============================================================
-     材质开关：PBR 贴图 ⇄ 纯色
-     ------------------------------------------------------------
-     渲染管线完全不动（PMREM / bakeGI / 软阴影 / ACES）。
-     纯色模式的颜色是从原贴图算出的平均色，不是随手填的。
-     以后把新的 albedo/normal/roughness 放进 assets/art/tex/，
-     切回 PBR 就是新的效果。
-     ============================================================ -->
-<link id="plain-ui-style" rel="stylesheet" href="styles/index-3.css">
-
-<div id="plainSwitch">
-  <div class="lbl">MAT</div>
-  <button id="plainBtn" title="切换材质：PBR 贴图 / 纯色">
-    <!-- PBR 图标：棋盘格 = 有纹理 -->
-    <svg class="pbr" viewBox="0 0 24 24" fill="none" stroke="#8fd0ff" stroke-width="1.6">
-      <rect x="3" y="3" width="18" height="18" rx="3"/>
-      <path d="M3 9h18M3 15h18M9 3v18M15 3v18" opacity=".55"/>
-      <rect x="3" y="3" width="6" height="6" fill="#8fd0ff" opacity=".35" stroke="none"/>
-      <rect x="15" y="9" width="6" height="6" fill="#8fd0ff" opacity=".35" stroke="none"/>
-      <rect x="9" y="15" width="6" height="6" fill="#8fd0ff" opacity=".35" stroke="none"/>
-    </svg>
-    <!-- 纯色图标：一整块 -->
-    <svg class="flat" viewBox="0 0 24 24" fill="none" stroke="#6ee7b7" stroke-width="1.6">
-      <rect x="3" y="3" width="18" height="18" rx="3" fill="#6ee7b7" fill-opacity=".28"/>
-    </svg>
-  </button>
-</div>
-<div id="plainTip"></div>
-
-<script src="src/plain-toggle.js?v=1"></script>
-<script src="src/pages/index-4.js"></script>
-</body></html>
+  <script src="src/tiles.js"></script>
+  <script src="src/vendor/three.min.js"></script>
+  <script src="src/bake.js"></script>
+  <script src="src/pages/index-1.js"></script>
+  <script src="src/pages/adventure-hud.js"></script>
+  <script src="src/main.js"></script>
+  &lt;!-- 旧版联机、射击、击杀统计、沙盒建造和竞速的入口已停用。旧模块保留在 src/。 --&gt;
+</body>
+</html>
+-->

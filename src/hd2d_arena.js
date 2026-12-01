@@ -15,13 +15,19 @@ function ready() {
   for (var v = 0; v < MH; v++) for (var u = 0; u < MW; u++) H[v * MW + u] = TW.isSolid(u + 0.5, v + 0.5) ? 1.6 : 0;
   var CITY0 = MW, CITYW = 90;                 // ★ 东侧城市：x ∈ [MW, MW+90]
   function hh(x, z) {
-    if (x >= CITY0) { if (x > CITY0 + CITYW || z < 0 || z > MH) return 1.6; return 0; }   // 城市 = 平地
+    if (!TW.empty && x >= CITY0) { if (x > CITY0 + CITYW || z < 0 || z > MH) return 1.6; return 0; }   // 城市 = 平地
     var u = Math.floor(x), v = Math.floor(z); if (u < 0 || v < 0 || u >= MW || v >= MH) return 1.6; return H[v * MW + u];
   }
   var Ground = {
     GW: MW, GH: MH, TILE: 1, H: H, WALL_H: 1.6, YMIN: -2, world: MW,
     h: hh, floor: hh,
-    canStand: function (nx, nz, y, step) { step = step === undefined ? 0.62 : step; if (nx < 1 || nz < 1 || nx > MW - 1 || nz > MH - 1) return false; return (hh(nx, nz) - y) <= step; },
+    canStand: function (nx, nz, y, step) {
+      if (TW.empty) {
+        if (nx < 0 || nz < 0 || nx >= MW || nz >= MH) return false;
+      } else if (nx < 1 || nz < 1 || nx > MW - 1 || nz > MH - 1) return false;
+      step = step === undefined ? 0.62 : step;
+      return (hh(nx, nz) - y) <= step;
+    },
     ray: function (ox, oy, oz, dx, dy, dz, maxD) {
       maxD = Math.min(maxD, 200);
       for (var d = 0.12; d < maxD; d += 0.12) { var x = ox + dx * d, y = oy + dy * d, z = oz + dz * d; if (y <= hh(x, z)) return { dist: d, x: x, y: y, z: z }; }

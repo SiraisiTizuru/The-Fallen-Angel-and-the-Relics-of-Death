@@ -7,7 +7,7 @@
    ========================================================================== */
 (function initRaceStrip() {
 'use strict';
-if (window.__RACE_STRIP) return;
+if (window.__RACE_STRIP || window.TileWorld?.empty) return;
 if (!window.ARENA || !window.THREE) { setTimeout(initRaceStrip, 400); return; }
 var A = window.ARENA, T = window.THREE;
 try {

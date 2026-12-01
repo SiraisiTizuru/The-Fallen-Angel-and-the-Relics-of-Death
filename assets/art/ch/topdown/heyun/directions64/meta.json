@@ -1,0 +1,404 @@
+{
+  "character": "鹤允",
+  "directionCount": 64,
+  "angleStepDegrees": 5.625,
+  "angleConvention": "0 = south/screen down; 90 = east/screen right; 180 = north/screen up; 270 = west/screen left",
+  "frameWidth": 186,
+  "frameHeight": 300,
+  "textureWidth": 930,
+  "textureHeight": 2400,
+  "columns": [
+    "idle",
+    "walk-01",
+    "walk-02",
+    "walk-03",
+    "walk-04"
+  ],
+  "pagePattern": "atlas-{page}.png",
+  "directions": [
+    {
+      "row": 0,
+      "page": 0,
+      "angleDegrees": 0.0,
+      "index": 0
+    },
+    {
+      "row": 1,
+      "page": 0,
+      "angleDegrees": 5.625,
+      "index": 1
+    },
+    {
+      "row": 2,
+      "page": 0,
+      "angleDegrees": 11.25,
+      "index": 2
+    },
+    {
+      "row": 3,
+      "page": 0,
+      "angleDegrees": 16.875,
+      "index": 3
+    },
+    {
+      "row": 4,
+      "page": 0,
+      "angleDegrees": 22.5,
+      "index": 4
+    },
+    {
+      "row": 5,
+      "page": 0,
+      "angleDegrees": 28.125,
+      "index": 5
+    },
+    {
+      "row": 6,
+      "page": 0,
+      "angleDegrees": 33.75,
+      "index": 6
+    },
+    {
+      "row": 7,
+      "page": 0,
+      "angleDegrees": 39.375,
+      "index": 7
+    },
+    {
+      "row": 0,
+      "page": 1,
+      "angleDegrees": 45.0,
+      "index": 8
+    },
+    {
+      "row": 1,
+      "page": 1,
+      "angleDegrees": 50.625,
+      "index": 9
+    },
+    {
+      "row": 2,
+      "page": 1,
+      "angleDegrees": 56.25,
+      "index": 10
+    },
+    {
+      "row": 3,
+      "page": 1,
+      "angleDegrees": 61.875,
+      "index": 11
+    },
+    {
+      "row": 4,
+      "page": 1,
+      "angleDegrees": 67.5,
+      "index": 12
+    },
+    {
+      "row": 5,
+      "page": 1,
+      "angleDegrees": 73.125,
+      "index": 13
+    },
+    {
+      "row": 6,
+      "page": 1,
+      "angleDegrees": 78.75,
+      "index": 14
+    },
+    {
+      "row": 7,
+      "page": 1,
+      "angleDegrees": 84.375,
+      "index": 15
+    },
+    {
+      "row": 0,
+      "page": 2,
+      "angleDegrees": 90.0,
+      "index": 16
+    },
+    {
+      "row": 1,
+      "page": 2,
+      "angleDegrees": 95.625,
+      "index": 17
+    },
+    {
+      "row": 2,
+      "page": 2,
+      "angleDegrees": 101.25,
+      "index": 18
+    },
+    {
+      "row": 3,
+      "page": 2,
+      "angleDegrees": 106.875,
+      "index": 19
+    },
+    {
+      "row": 4,
+      "page": 2,
+      "angleDegrees": 112.5,
+      "index": 20
+    },
+    {
+      "row": 5,
+      "page": 2,
+      "angleDegrees": 118.125,
+      "index": 21
+    },
+    {
+      "row": 6,
+      "page": 2,
+      "angleDegrees": 123.75,
+      "index": 22
+    },
+    {
+      "row": 7,
+      "page": 2,
+      "angleDegrees": 129.375,
+      "index": 23
+    },
+    {
+      "row": 0,
+      "page": 3,
+      "angleDegrees": 135.0,
+      "index": 24
+    },
+    {
+      "row": 1,
+      "page": 3,
+      "angleDegrees": 140.625,
+      "index": 25
+    },
+    {
+      "row": 2,
+      "page": 3,
+      "angleDegrees": 146.25,
+      "index": 26
+    },
+    {
+      "row": 3,
+      "page": 3,
+      "angleDegrees": 151.875,
+      "index": 27
+    },
+    {
+      "row": 4,
+      "page": 3,
+      "angleDegrees": 157.5,
+      "index": 28
+    },
+    {
+      "row": 5,
+      "page": 3,
+      "angleDegrees": 163.125,
+      "index": 29
+    },
+    {
+      "row": 6,
+      "page": 3,
+      "angleDegrees": 168.75,
+      "index": 30
+    },
+    {
+      "row": 7,
+      "page": 3,
+      "angleDegrees": 174.375,
+      "index": 31
+    },
+    {
+      "row": 0,
+      "page": 4,
+      "angleDegrees": 180.0,
+      "index": 32
+    },
+    {
+      "row": 1,
+      "page": 4,
+      "angleDegrees": 185.625,
+      "index": 33
+    },
+    {
+      "row": 2,
+      "page": 4,
+      "angleDegrees": 191.25,
+      "index": 34
+    },
+    {
+      "row": 3,
+      "page": 4,
+      "angleDegrees": 196.875,
+      "index": 35
+    },
+    {
+      "row": 4,
+      "page": 4,
+      "angleDegrees": 202.5,
+      "index": 36
+    },
+    {
+      "row": 5,
+      "page": 4,
+      "angleDegrees": 208.125,
+      "index": 37
+    },
+    {
+      "row": 6,
+      "page": 4,
+      "angleDegrees": 213.75,
+      "index": 38
+    },
+    {
+      "row": 7,
+      "page": 4,
+      "angleDegrees": 219.375,
+      "index": 39
+    },
+    {
+      "row": 0,
+      "page": 5,
+      "angleDegrees": 225.0,
+      "index": 40
+    },
+    {
+      "row": 1,
+      "page": 5,
+      "angleDegrees": 230.625,
+      "index": 41
+    },
+    {
+      "row": 2,
+      "page": 5,
+      "angleDegrees": 236.25,
+      "index": 42
+    },
+    {
+      "row": 3,
+      "page": 5,
+      "angleDegrees": 241.875,
+      "index": 43
+    },
+    {
+      "row": 4,
+      "page": 5,
+      "angleDegrees": 247.5,
+      "index": 44
+    },
+    {
+      "row": 5,
+      "page": 5,
+      "angleDegrees": 253.125,
+      "index": 45
+    },
+    {
+      "row": 6,
+      "page": 5,
+      "angleDegrees": 258.75,
+      "index": 46
+    },
+    {
+      "row": 7,
+      "page": 5,
+      "angleDegrees": 264.375,
+      "index": 47
+    },
+    {
+      "row": 0,
+      "page": 6,
+      "angleDegrees": 270.0,
+      "index": 48
+    },
+    {
+      "row": 1,
+      "page": 6,
+      "angleDegrees": 275.625,
+      "index": 49
+    },
+    {
+      "row": 2,
+      "page": 6,
+      "angleDegrees": 281.25,
+      "index": 50
+    },
+    {
+      "row": 3,
+      "page": 6,
+      "angleDegrees": 286.875,
+      "index": 51
+    },
+    {
+      "row": 4,
+      "page": 6,
+      "angleDegrees": 292.5,
+      "index": 52
+    },
+    {
+      "row": 5,
+      "page": 6,
+      "angleDegrees": 298.125,
+      "index": 53
+    },
+    {
+      "row": 6,
+      "page": 6,
+      "angleDegrees": 303.75,
+      "index": 54
+    },
+    {
+      "row": 7,
+      "page": 6,
+      "angleDegrees": 309.375,
+      "index": 55
+    },
+    {
+      "row": 0,
+      "page": 7,
+      "angleDegrees": 315.0,
+      "index": 56
+    },
+    {
+      "row": 1,
+      "page": 7,
+      "angleDegrees": 320.625,
+      "index": 57
+    },
+    {
+      "row": 2,
+      "page": 7,
+      "angleDegrees": 326.25,
+      "index": 58
+    },
+    {
+      "row": 3,
+      "page": 7,
+      "angleDegrees": 331.875,
+      "index": 59
+    },
+    {
+      "row": 4,
+      "page": 7,
+      "angleDegrees": 337.5,
+      "index": 60
+    },
+    {
+      "row": 5,
+      "page": 7,
+      "angleDegrees": 343.125,
+      "index": 61
+    },
+    {
+      "row": 6,
+      "page": 7,
+      "angleDegrees": 348.75,
+      "index": 62
+    },
+    {
+      "row": 7,
+      "page": 7,
+      "angleDegrees": 354.375,
+      "index": 63
+    }
+  ]
+}
