@@ -4,115 +4,188 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#171d1b">
-  <link rel="icon" href="assets/art/icons/icon-192.png">
-  <title>灰烬渡口 · 堕落天使与死亡圣器</title>
-  <link rel="stylesheet" href="styles/adventure-hud.css">
-</head>
-<body class="adventure" data-map="ash-crossing">
-  <canvas id="cv" aria-label="灰烬渡口游戏场景"></canvas>
-  <div class="adventure-shade" aria-hidden="true"></div>
-  <div id="joy"><div class="k"></div></div>
-  <div id="log" role="alert"></div>
-  <div id="perf" hidden></div>
-
-  <header class="adventure-location">
-    <h1>灰烬渡口</h1>
-    <p id="ash-location" aria-live="polite">渡口营地</p>
-  </header>
-
-  <aside id="adventure-map" class="adventure-map" aria-labelledby="adventure-map-title" hidden>
-    <h2 id="adventure-map-title">灰烬渡口路线</h2>
-    <canvas id="adventure-map-chart" width="464" height="390" aria-label="营地、墓园与礼拜堂的路线"></canvas>
-    <p class="adventure-map-key"><span>当前位置</span><span>墓窖入口</span></p>
-  </aside>
-
-  <footer class="adventure-overlay" aria-label="冒险界面">
-    <p id="ash-hint" class="adventure-hint" aria-live="polite">沿火把照亮的泥路离开营地</p>
-    <div class="adventure-dock">
-      <section class="adventure-character" aria-label="角色状态">
-        <div class="adventure-portrait"><img src="assets/art/ch/topdown/heyun/idle/dir_S.png" alt=""></div>
-        <div class="adventure-vital">
-          <strong>鹤允</strong>
-          <div class="adventure-life"><label for="adventure-life">生命</label><span id="adventure-life-value">100 / 100</span></div>
-          <meter id="adventure-life" min="0" max="100" value="100"></meter>
-        </div>
-      </section>
-      <nav class="adventure-actions" aria-label="冒险操作">
-        <button type="button" id="adventure-map-button" class="adventure-tool adventure-tool-map" aria-controls="adventure-map" aria-expanded="false">地图 <kbd>M</kbd></button>
-        <button type="button" id="adventure-view" class="adventure-tool adventure-tool-view" aria-label="切换视角，当前为俯视" aria-pressed="false"><span id="adventure-view-label">俯视</span> <kbd>C</kbd></button>
-      </nav>
-    </div>
-    <p id="tipTxt">W / ↑ 朝鼠标前进</p>
-  </footer>
-
-  <script src="src/tiles.js"></script>
-  <script src="src/vendor/three.min.js"></script>
-  <script src="src/bake.js"></script>
-  <script src="data/ash-crossing.js"></script>
-  <script src="src/ash-crossing.js"></script>
-  <script src="src/pages/index-1.js"></script>
-  <script src="src/pages/adventure-hud.js"></script>
-  <script src="src/pages/ash-crossing.js"></script>
-  <script src="src/main.js"></script>
-  <!-- 旧版联机、射击战况、沙盒建造和竞速入口已停用。对应模块保留在 src/。 -->
-</body>
-</html>
-
-<!-- 原首页归档。还原原有注释时，将 &lt;!-- 和 --&gt; 还原为 HTML 注释定界符。
-<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#181410">
-  <link rel="icon" href="assets/art/icons/icon-192.png">
-  <link rel="apple-touch-icon" href="assets/art/icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/art/icons/favicon-zhuyang-heyun.png">
   <title>堕落天使与死亡圣器</title>
-  <link rel="stylesheet" href="styles/adventure-hud.css">
+  <link id="adventure-styles" rel="stylesheet" href="styles/ui/adventure-hud.css">
+  <link rel="stylesheet" href="styles/ui/hollow-well-village.css">
+  <link id="preview-styles" rel="stylesheet" href="styles/tools/heyun-ability-preview.css" media="not all">
 </head>
-<body class="adventure" data-map="empty">
-  <canvas id="cv" aria-label="营地游戏场景"></canvas>
-  <div class="adventure-shade" aria-hidden="true"></div>
-  <div id="joy"><div class="k"></div></div>
-  <div id="log" role="alert"></div>
-  <div id="perf" hidden></div>
+<body class="adventure">
+  <main id="app"></main>
+  <p id="startup-message" role="alert" hidden></p>
+  <noscript><p>请启用 JavaScript 后打开游戏。</p></noscript>
 
-  <header class="adventure-location">
-    <h1>营地</h1>
-  </header>
+  <template id="game-shell">
+    <canvas id="cv" aria-label="灰烬渡口游戏场景"></canvas>
+    <div class="adventure-shade" aria-hidden="true"></div>
+    <div id="joy"><div class="k"></div></div>
+    <div id="log" role="alert"></div>
+    <div id="perf" hidden></div>
+  </template>
 
-  <aside id="adventure-map" class="adventure-map" aria-labelledby="adventure-map-title" hidden>
-    <h2 id="adventure-map-title">营地地图</h2>
-    <canvas id="adventure-map-chart" width="360" height="360" aria-label="营地边界和鹤允当前位置"></canvas>
-    <p class="adventure-map-key"><span>当前位置</span></p>
-  </aside>
+  <template id="scene-ash-crossing">
+    <div id="combat-floaters" aria-hidden="true"></div>
+    <header class="adventure-location">
+      <h1>灰烬渡口</h1>
+      <p id="ash-location" aria-live="polite">渡口营地</p>
+      <p id="combat-objective"></p>
+    </header>
+    <div class="combat-boss" id="combat-boss" hidden>
+      <label for="combat-boss-life">无声钟骸</label>
+      <meter id="combat-boss-life" min="0" max="285" value="285"></meter>
+    </div>
 
-  <footer class="adventure-overlay" aria-label="冒险界面">
-    <div class="adventure-dock">
-      <section class="adventure-character" aria-label="角色状态">
-        <div class="adventure-portrait"><img src="assets/art/ch/topdown/heyun/idle/dir_S.png" alt=""></div>
-        <div class="adventure-vital">
-          <strong>鹤允</strong>
-          <div class="adventure-life"><label for="adventure-life">生命</label><span id="adventure-life-value">100 / 100</span></div>
-          <meter id="adventure-life" min="0" max="100" value="100"></meter>
+    <aside id="adventure-map" class="adventure-map" aria-labelledby="adventure-map-title" hidden>
+      <h2 id="adventure-map-title">灰烬渡口路线</h2>
+      <canvas id="adventure-map-chart" width="464" height="390" aria-label="营地、墓园与礼拜堂的路线"></canvas>
+      <p class="adventure-map-key"><span>当前位置</span><span id="adventure-map-exit">墓窖入口</span></p>
+    </aside>
+
+    <footer class="adventure-overlay" aria-label="冒险界面">
+      <p id="combat-message" role="status"></p>
+      <div class="combat-interaction">
+        <button id="combat-interact" class="adventure-tool combat-prompt" type="button" hidden><span></span><kbd>E</kbd></button>
+      </div>
+      <p id="ash-hint" class="adventure-hint" aria-live="polite">沿火把照亮的泥路离开营地</p>
+      <div class="adventure-dock">
+        <section class="adventure-character" aria-label="角色状态">
+          <div class="adventure-portrait"><img src="assets/art/ch/topdown/heyun/idle/dir_S.png" alt=""></div>
+          <div class="adventure-vital">
+            <strong>鹤允</strong>
+            <div class="adventure-life"><label for="adventure-life">生命</label><span id="adventure-life-value">100 / 100</span></div>
+            <meter id="adventure-life" min="0" max="100" value="100"></meter>
+            <div id="combat-resources" class="combat-resources"></div>
+          </div>
+        </section>
+        <nav class="adventure-actions" aria-label="冒险操作">
+          <button type="button" id="adventure-map-button" class="adventure-tool adventure-tool-map" aria-controls="adventure-map" aria-expanded="false">地图 <kbd>M</kbd></button>
+        </nav>
+        <nav class="combat-actions" aria-label="战斗操作">
+          <button id="combat-basic" class="adventure-tool" type="button">普攻 <kbd>J</kbd></button>
+          <button id="combat-skill" class="adventure-tool" type="button">横扫 <kbd>Q</kbd></button>
+          <button id="combat-blink" class="adventure-tool" type="button" hidden>留隙 <kbd>空格</kbd></button>
+          <button id="combat-swap" class="adventure-tool" type="button" hidden>错位 <kbd>F</kbd></button>
+          <button id="combat-seal" class="adventure-tool" type="button" hidden>封界 <kbd>G</kbd></button>
+          <button id="combat-heal" class="adventure-tool" type="button">药剂 <kbd>R</kbd></button>
+          <button id="combat-open-relics" class="adventure-tool" type="button">圣器 <kbd>I</kbd></button>
+        </nav>
+      </div>
+      <p id="tipTxt">点地移动 · 点敌人靠近并攻击 · WASD / 方向键</p>
+    </footer>
+    <dialog id="adventure-relics" class="adventure-dialog" aria-labelledby="adventure-relic-title">
+      <form method="dialog"><button class="adventure-tool" aria-label="关闭圣器面板">关闭</button></form>
+      <h2 id="adventure-relic-title">圣器</h2>
+      <div id="adventure-relic-choices" class="adventure-choices"></div>
+    </dialog>
+  </template>
+
+  <template id="scene-hollow-well-village">
+    <header class="adventure-location">
+      <h1>寒井村</h1>
+      <p id="village-location" aria-live="polite">西南桥头</p>
+    </header>
+
+    <aside id="adventure-map" class="adventure-map village-plan" aria-labelledby="village-plan-title" hidden>
+      <div class="plan-graphic">
+        <div class="plan-caption"><span>寒井村</span><span>地面平面图</span></div>
+        <canvas id="village-chart" width="1260" height="735" aria-label="寒井村的街巷、旧石桥、磨坊、教堂和村外老井的俯视路线图"></canvas>
+        <div class="plan-legend"><span>主路</span><span>民居</span><span>地标</span><span>当前位置</span></div>
+      </div>
+      <div class="plan-details">
+        <p class="plan-kicker" id="village-population"></p>
+        <h2 id="village-plan-title">从旧石桥走进寒井村</h2>
+        <ol>
+          <li><strong>西南桥头</strong><span>渡过旧石桥，旅店与马厩分列村口。</span></li>
+          <li><strong>中央集市</strong><span>路经石井、集会厅、医院与铁匠铺，在湿石板广场分岔。</span></li>
+          <li><strong>东岸与北坡</strong><span>东路通水车磨坊、粮仓和农田。北路沿石阶通教堂、墓园和杉树林。</span></li>
+          <li><strong>记忆里的三座院子</strong><span>断栏、倒扣的木桶和半开的窗，散落在村里的三处街巷。</span></li>
+        </ol>
+        <div class="plan-depth"><strong>林边老井</strong><p>调查任一小院，再从公共石井向西到林边老井，可以重演记忆。</p></div>
+      </div>
+    </aside>
+
+    <footer class="adventure-overlay" aria-label="冒险界面">
+      <div class="combat-interaction">
+        <button id="village-inspect" class="adventure-tool combat-prompt" type="button" hidden><span>查看老井</span> <kbd>E</kbd></button>
+      </div>
+      <p id="village-hint" class="adventure-hint" aria-live="polite">过西南旧石桥，沿灯光走上主街。</p>
+      <div class="adventure-dock">
+        <section class="adventure-character" aria-label="角色状态">
+          <div class="adventure-portrait"><img src="assets/art/ch/topdown/heyun/idle/dir_S.png" alt=""></div>
+          <div class="adventure-vital">
+            <strong>鹤允</strong>
+            <div class="adventure-life"><label for="adventure-life">生命</label><span id="adventure-life-value">100 / 100</span></div>
+            <meter id="adventure-life" min="0" max="100" value="100"></meter>
+          </div>
+        </section>
+        <nav class="adventure-actions" aria-label="冒险操作">
+          <button type="button" id="adventure-map-button" class="adventure-tool adventure-tool-map" aria-controls="adventure-map" aria-expanded="false">地图 <kbd>M</kbd></button>
+          <button type="button" id="village-overview" class="adventure-tool" aria-pressed="false">全景 <kbd>V</kbd></button>
+          <a class="adventure-route" href="index.html"><span aria-hidden="true">←</span> 灰烬渡口</a>
+        </nav>
+      </div>
+      <p id="tipTxt">WASD / 方向键移动 · 滚轮缩放</p>
+    </footer>
+    <dialog id="village-memories" class="adventure-dialog village-memory" aria-labelledby="village-memory-title">
+      <form method="dialog"><button class="adventure-tool" aria-label="关闭记忆面板">关闭</button></form>
+      <h2 id="village-memory-title">井下的回声</h2>
+      <p id="village-memory-hint"></p>
+      <div id="village-memory-choices" class="adventure-choices"></div>
+      <a class="adventure-route" href="index.html">返回灰烬渡口</a>
+    </dialog>
+  </template>
+
+  <template id="scene-skills">
+    <header class="page-heading">
+      <div>
+        <p class="caption">堕落天使与死亡圣器 / 角色动画预演</p>
+        <h1>鹤允 <span>折界</span></h1>
+        <p class="intro">从裂口出刀，或循原路退回。</p>
+      </div>
+      <a class="reference" href="docs/Heyun-Skills.md">技能设计与分镜 ↗</a>
+    </header>
+
+    <nav id="skills" class="skills" aria-label="选择技能"></nav>
+
+    <div class="workspace">
+      <section class="viewer" aria-labelledby="scene-label">
+        <div class="stage-heading">
+          <h2 id="scene-label">断钟礼拜堂 · 动作试片</h2>
+          <span>60 FPS</span>
+        </div>
+        <canvas id="stage" width="960" height="510" role="img" aria-label="鹤允技能预演场景"></canvas>
+        <p id="load-error" role="status" hidden>角色图集读取不完整，场景将用轮廓显示缺失帧。</p>
+        <div class="transport">
+          <div class="playback">
+            <button id="play" type="button">播放</button>
+            <button id="restart" type="button" aria-label="跳到首帧">回首帧</button>
+            <label for="speed" class="speed-label">速度</label>
+            <select id="speed" aria-label="播放速度">
+              <option value="1">1×</option>
+              <option value="0.5">½×</option>
+              <option value="0.25">¼×</option>
+            </select>
+          </div>
+          <output id="counter" for="scrubber">F000 / F000</output>
+          <input id="scrubber" aria-label="当前帧" type="range" min="0" max="1" value="0">
         </div>
       </section>
-      <nav class="adventure-actions" aria-label="冒险操作">
-        <button type="button" id="adventure-map-button" class="adventure-tool adventure-tool-map" aria-controls="adventure-map" aria-expanded="false">地图 <kbd>M</kbd></button>
-        <button type="button" id="adventure-view" class="adventure-tool adventure-tool-view" aria-label="切换视角，当前为俯视" aria-pressed="false"><span id="adventure-view-label">俯视</span> <kbd>C</kbd></button>
-        <a class="adventure-route" href="ash-crossing.html">灰烬渡口 <span aria-hidden="true">→</span></a>
-      </nav>
-    </div>
-    <p id="tipTxt">W / ↑ 朝鼠标前进</p>
-  </footer>
 
-  <script src="src/tiles.js"></script>
-  <script src="src/vendor/three.min.js"></script>
-  <script src="src/bake.js"></script>
-  <script src="src/pages/index-1.js"></script>
-  <script src="src/pages/adventure-hud.js"></script>
+      <aside class="details" aria-labelledby="skill-name">
+        <p id="skill-role" class="caption"></p>
+        <h2 id="skill-name"></h2>
+        <p id="skill-summary"></p>
+        <div class="beats-heading">
+          <h3>动作节点</h3>
+          <span>点击跳帧</span>
+        </div>
+        <ol id="beats" class="beats"></ol>
+      </aside>
+    </div>
+
+    <p class="footnote">鹤允使用现有图集。施法姿态、特效与敌人均为预演素材。 <a class="reference" href="index.html">返回游戏</a></p>
+  </template>
+
   <script src="src/main.js"></script>
-  &lt;!-- 旧版联机、射击、击杀统计、沙盒建造和竞速的入口已停用。旧模块保留在 src/。 --&gt;
 </body>
 </html>
--->

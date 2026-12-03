@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>怪物移动动画预览</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font-family: system-ui, "Microsoft YaHei", sans-serif;
+    color: #eee8d8;
+    background: #171d1b;
+  }
+  * { box-sizing: border-box; }
+  body { max-width: 66rem; padding: clamp(1rem, 4vw, 2.25rem); margin: 0 auto; }
+  h1 { font-size: clamp(1.6rem, 4vw, 2.25rem); margin: 0 0 1rem; }
+  .controls { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
+  select, button, a { font: inherit; }
+  select, button, .download {
+    background: #2c3932;
+    border: 1px solid #65786a;
+    border-radius: .3rem;
+    color: inherit;
+    padding: .55rem .8rem;
+  }
+  select { min-width: min(13rem, 100%); }
+  button { cursor: pointer; }
+  button:disabled { opacity: .6; }
+  a { color: #e5ca96; }
+  .download { text-decoration: none; }
+  .download[href]:hover, button:not(:disabled):hover { background: #3a493f; }
+  a:focus-visible, button:focus-visible, select:focus-visible {
+    outline: 2px solid #f0d5a1;
+    outline-offset: 3px;
+  }
+  #status { min-height: 1.35rem; color: #c4cebf; margin: .9rem 0; }
+  #directions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .55rem; }
+  figure {
+    margin: 0;
+    min-width: 0;
+    border: 1px solid #495a50;
+    border-radius: .35rem;
+    background: radial-gradient(ellipse at center, #414f44, #293630);
+  }
+  figcaption { padding: .55rem .65rem 0; color: #d4ded1; font-size: .9rem; }
+  canvas { display: block; width: 100%; height: auto; }
+  @media (max-width: 38rem) { #directions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+<main>
+  <h1 id="title">怪物移动动画预览</h1>
+  <div class="controls">
+    <label for="monster">怪物</label>
+    <select id="monster"></select>
+    <button id="play" type="button" disabled>暂停</button>
+    <a id="download" class="download" download>下载图集 PNG</a>
+    <a id="animation" class="download" download hidden>下载动画 WebP</a>
+    <a id="mode">八向预览</a>
+    <a href="../docs/Monster-Design.md">怪物图鉴</a>
+  </div>
+  <p id="status" role="status"></p>
+  <section id="directions" aria-label="各方向的移动循环"></section>
+</main>
+<script src="../assets/art/monsters/movement/manifest.js"></script>
+<script>
+  'use strict';
+
+  const query = new URLSearchParams(location.search);
+  const eight = query.get('directions') === '8';
+  const data = eight ? globalThis.MONSTER_MOVEMENT_ATLASES : globalThis.MONSTER_MOVEMENT_16_ATLASES;
+  const { frameWidth, frameHeight, framesPerDirection, directions, monsters, directionsPerRow = 1 } = data;
+  const labels = { S: '南', SSE: '南偏东', SE: '东南', ESE: '东偏南',
+    E: '东', ENE: '东偏北', NE: '东北', NNE: '北偏东',
+    N: '北', NNW: '北偏西', NW: '西北', WNW: '西偏北',
+    W: '西', WSW: '西偏南', SW: '西南', SSW: '南偏西' };
+  const assetRoot = '../assets/art/monsters/movement/';
+  const heading = eight ? '怪物八向移动预览' : '怪物十六向移动预览';
+  document.title = heading;
+  document.querySelector('#title').textContent = heading;
+  const selector = document.querySelector('#monster');
+  const play = document.querySelector('#play');
+  const download = document.querySelector('#download');
+  const animationDownload = document.querySelector('#animation');
+  const mode = document.querySelector('#mode');
+  mode.textContent = eight ? '十六向预览' : '八向预览';
+  const status = document.querySelector('#status');
+  const grid = document.querySelector('#directions');
+  const contexts = directions.map(direction => {
+    const figure = document.createElement('figure');
+    const caption = document.createElement('figcaption');
+    caption.textContent = labels[direction] + ' · ' + direction;
+    const canvas = document.createElement('canvas');
+    canvas.width = frameWidth;
+    canvas.height = frameHeight;
+    canvas.setAttribute('aria-label', labels[direction] + '向移动');
+    figure.append(caption, canvas);
+    grid.append(figure);
+    return canvas.getContext('2d');
+  });
+  for (const monster of monsters) {
+    selector.add(new Option(monster.id + ' ' + monster.name, monster.id));
+  }
+
+  let image;
+  let selected;
+  let time = 0;
+  let animation = 0;
+  let lastFrame = -1;
+  let request = 0;
+  let running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function paint(frame) {
+    if (!image || frame === lastFrame) return;
+    lastFrame = frame;
+    contexts.forEach((context, index) => {
+      const column = (index % directionsPerRow) * framesPerDirection + frame;
+      const row = Math.floor(index / directionsPerRow);
+      context.clearRect(0, 0, frameWidth, frameHeight);
+      context.drawImage(image, column * frameWidth, row * frameHeight, frameWidth, frameHeight,
+        0, 0, frameWidth, frameHeight);
+    });
+  }
+
+  function animate(now) {
+    if (!running || !image) return;
+    const frame = Math.floor((now - time) / selected.frameMs) % framesPerDirection;
+    paint(frame);
+    animation = requestAnimationFrame(animate);
+  }
+
+  function resetPlayback() {
+    cancelAnimationFrame(animation);
+    play.textContent = running ? '暂停' : '播放';
+    time = performance.now();
+    lastFrame = -1;
+    paint(0);
+    if (running && image) animation = requestAnimationFrame(animate);
+  }
+
+  async function selectMonster() {
+    const token = ++request;
+    const candidate = monsters.find(monster => monster.id === selector.value);
+    const url = assetRoot + candidate.atlas;
+    mode.href = '?directions=' + (eight ? '16' : '8') + '&id=' + candidate.id;
+    image = undefined;
+    cancelAnimationFrame(animation);
+    contexts.forEach(context => context.clearRect(0, 0, frameWidth, frameHeight));
+    play.disabled = true;
+    download.removeAttribute('href');
+    animationDownload.hidden = true;
+    animationDownload.removeAttribute('href');
+    status.textContent = '正在读取 ' + candidate.name;
+    const sprite = new Image();
+    sprite.src = url;
+    try {
+      await sprite.decode();
+      if (token !== request) return;
+      if (sprite.naturalWidth !== frameWidth * framesPerDirection * directionsPerRow ||
+          sprite.naturalHeight !== frameHeight * (directions.length / directionsPerRow)) throw new Error('Invalid atlas');
+      image = sprite;
+      selected = candidate;
+      play.disabled = false;
+      download.href = url;
+      if (candidate.animation) {
+        animationDownload.href = assetRoot + candidate.animation;
+        animationDownload.hidden = false;
+      }
+      status.textContent = candidate.name + ' · ' + directions.length + ' 向 × ' + framesPerDirection + ' 帧';
+      resetPlayback();
+    } catch {
+      if (token === request) status.textContent = '图集读取失败 · ' + candidate.name;
+    }
+  }
+
+  selector.addEventListener('change', selectMonster);
+  play.addEventListener('click', () => {
+    running = !running;
+    resetPlayback();
+  });
+  if (monsters.some(monster => monster.id === query.get('id'))) selector.value = query.get('id');
+  selectMonster();
+</script>
+</html>

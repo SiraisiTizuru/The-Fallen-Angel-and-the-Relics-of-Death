@@ -1,0 +1,43 @@
+.village-plan {
+  box-sizing: border-box;
+  inset: max(72px, calc(env(safe-area-inset-top) + 60px)) var(--edge) max(121px, calc(env(safe-area-inset-bottom) + 109px));
+  width: min(1160px, calc(100% - var(--edge) * 2));
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(230px, 1fr);
+  gap: clamp(16px, 3.2vw, 44px);
+  align-items: center;
+  padding: clamp(16px, 2.6vw, 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.plan-graphic { min-width: 0; }
+.plan-caption { display: flex; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--bronze); color: var(--bright-bronze); font-size: 12px; letter-spacing: .08em; }
+#village-chart { max-height: calc(100dvh - 270px); object-fit: contain; margin: 8px auto; }
+.plan-legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 7px 20px; }
+.plan-legend span::before { width: 8px; height: 8px; border-radius: 0; background: #9e7d50; transform: none; }
+.plan-legend span:nth-child(2)::before { background: #858c77; }
+.plan-legend span:nth-child(3)::before { background: #cf9464; border-radius: 50%; }
+.plan-legend span:nth-child(4)::before { background: #f7d387; border-radius: 50%; }
+.plan-kicker { margin: 0 0 8px; color: var(--bright-bronze); font-size: 12px; letter-spacing: .14em; }
+.plan-details h2 { margin: 0 0 12px; font: 600 clamp(18px, 2.5vw, 27px)/1.3 Adventure Serif, SimSun, serif; }
+.plan-details ol { list-style: decimal-leading-zero; padding-left: 24px; margin: 0; }
+.plan-details li { padding-left: 4px; margin-bottom: 8px; }
+.plan-details li::marker { color: var(--bright-bronze); font-size: 11px; }
+.plan-details li strong { display: block; font-size: 13px; margin-bottom: 2px; }
+.plan-details li span, .plan-depth p, .village-memory p { color: var(--muted); font-size: 12px; line-height: 1.65; }
+.plan-depth { border-top: 1px solid var(--bronze); margin-top: 12px; padding-top: 10px; font-size: 13px; }
+.plan-depth p { margin: 4px 0 0; }
+.village-memory > .adventure-route { margin-top: 14px; }
+
+@media (pointer: coarse) {
+  body[data-map='hollow-well-village'] #joy { display: block; }
+  body[data-map='hollow-well-village'].plan-open #joy { visibility: hidden; }
+}
+@media (max-width: 780px) {
+  .village-plan { grid-template-columns: 1fr; align-content: start; gap: 16px; }
+  #village-chart { max-height: none; }
+}
+@media (max-width: 540px) {
+  .plan-legend { gap: 6px 11px; }
+}

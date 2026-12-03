@@ -6,14 +6,18 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `index.html` | 网页游戏入口 |
-| `src/` | 游戏脚本；`src/pages/` 是从页面内提取的脚本，`src/vendor/` 是第三方库 |
-| `styles/` | 页面样式，主页面使用 `styles/main.css` |
-| `assets/art/` | 角色、地图、图标、贴图和 3D 模型 |
-| `assets/audio/` | 音频 |
-| `assets/fonts/` | 字体 |
-| `data/` | 游戏读取的 JSON 配置 |
-| `docs/` | 剧情与导入来源 |
+| `index.html` | 统一入口，由 `src/main.js` 加载灰烬渡口、地牢或技能预览 |
+| `maps/`、`tools/` | 地图直达页和技能预览页，均跳转到主程序的对应场景 |
+| `src/world/`、`src/world/levels/` | 地图运行、场景构建、碰撞和寻路 |
+| `src/rendering/`、`src/input/` | 静态模型合批、遮挡淡出和输入控制 |
+| `src/gameplay/`、`src/state/` | 战斗逻辑和本地进度 |
+| `src/ui/`、`styles/ui/` | 游戏界面与样式 |
+| `src/tools/`、`styles/tools/` | 技能预览脚本和样式 |
+| `src/vendor/` | 第三方渲染库 |
+| `assets/` | 美术、音频和字体 |
+| `data/levels/`、`data/gameplay/`、`data/routes.json` | 关卡布局、游戏内容与页面路由 |
+| `docs/` | 剧情、游戏设计与导入来源 |
+| `archive/legacy-code/`、`archive/unused-art/` | 停用的代码与封存的美术素材 |
 
 ## 本地启动
 
@@ -23,7 +27,9 @@
 python3 -m http.server 8000
 ```
 
-打开 <http://localhost:8000/> 即可进入「灰烬渡口」。桌面端用鼠标指定朝向，按住 W 或 ↑ 朝该方向前进，也可以用 WASD 或方向键移动。触屏用左下角摇杆。关卡坐标、碰撞箱和接入方法见 [灰烬渡口关卡说明](docs/Ash-Crossing.md)。
+打开 <http://localhost:8000/> 即可进入「灰烬渡口」。点击地面移动，点击敌人靠近后普攻。WASD、方向键和触屏摇杆也可移动。J 普攻，Q 使用技能，R 喝药，I 打开圣器面板，E 拾取或交互。M 开关路线图。
+
+走到断钟礼拜堂最里面的门，按 E 进入地牢第一层。地表没有敌人。每层按 E 使用楼梯，按 M 查看路线和刷怪点。第四十层抵达烛九阴的封印并与竹阳交互。调试时可用 `index.html?floor=1` 至 `index.html?floor=40` 直达。寒井村目前从游戏路线隐藏。详见 [灰烬渡口关卡说明](docs/Ash-Crossing.md)。
 
 ## 在线试玩与来源
 

@@ -1,0 +1,295 @@
+@font-face {
+  font-family: Adventure Serif;
+  src: url('../../assets/fonts/NotoSerifSC.woff2') format('woff2');
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --parchment: #ede2cc;
+  --muted: #bca78b;
+  --bronze: #8e714b;
+  --bright-bronze: #cbaa76;
+  --seal: #211a14;
+  --edge: clamp(12px, 3vw, 36px);
+}
+
+html, body { height: 100%; margin: 0; overflow: hidden; }
+[hidden] { display: none !important; }
+body.adventure {
+  background: #c8e3f2;
+  color: var(--parchment);
+  font-family: system-ui, 'Microsoft YaHei', sans-serif;
+  user-select: none;
+}
+body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) { background: #171d1b; }
+#cv { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+.adventure-shade {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(0deg, #15110e87, transparent 24%, transparent 89%, #15110e50);
+}
+body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) .adventure-shade {
+  background: radial-gradient(ellipse at 50% 47%, transparent 45%, #0e110e50 100%),
+    linear-gradient(0deg, #12110dcc, transparent 25%, transparent 89%, #12110d81);
+}
+
+.adventure-location {
+  position: fixed;
+  top: max(var(--edge), env(safe-area-inset-top));
+  left: max(var(--edge), env(safe-area-inset-left));
+  border-left: 2px solid var(--bright-bronze);
+  padding: 3px 12px 5px;
+  text-shadow: 0 2px 4px #140e0a, 0 0 12px #140e0a;
+  pointer-events: none;
+}
+.adventure-location h1 {
+  margin: 0;
+  font: 600 clamp(19px, 3vw, 31px)/1.2 Adventure Serif, SimSun, serif;
+  letter-spacing: .12em;
+}
+.adventure-location p { margin: 5px 0 0; color: #e3d1b3; font-size: 12px; }
+
+.adventure-overlay {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  width: min(690px, calc(100% - 32px));
+  margin-inline: auto;
+  pointer-events: none;
+}
+.adventure-dock, .adventure-map {
+  border: 1px solid var(--bronze);
+  background: linear-gradient(155deg, #2a2118, #1a1714 54%, #15120f);
+  box-shadow: 0 8px 28px #0c0806a6, inset 0 0 0 3px #18130f, inset 0 0 0 4px #70563780;
+}
+.adventure-dock {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  padding: 12px 16px;
+}
+.adventure-dock::before, .adventure-dock::after {
+  position: absolute;
+  top: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border: 1px solid #6b5031;
+  background: #b38e5d;
+  transform: rotate(45deg);
+  content: '';
+}
+.adventure-dock::before { left: -4px; }
+.adventure-dock::after { right: -4px; }
+.adventure-character { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.adventure-portrait {
+  flex: 0 0 52px;
+  height: 54px;
+  overflow: hidden;
+  border: 1px solid #9b7950;
+  background: radial-gradient(ellipse at 50% 30%, #725037, #2b211a 76%);
+  box-shadow: inset 0 0 0 2px #201812;
+}
+.adventure-portrait img { display: block; width: 118%; max-width: none; margin-left: -9%; }
+.adventure-vital { flex: 1; max-width: 210px; }
+.adventure-vital strong { display: block; margin-bottom: 4px; font: 600 16px/1.1 Adventure Serif, SimSun, serif; letter-spacing: .1em; }
+.adventure-life { display: flex; justify-content: space-between; gap: 8px; color: #dac6aa; font-size: 11px; font-variant-numeric: tabular-nums; }
+.adventure-vital meter {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 4px;
+  border: 1px solid #704b37;
+  background: #201411;
+  appearance: none;
+}
+.adventure-vital meter::-webkit-meter-bar { border: 0; border-radius: 0; background: #201411; }
+.adventure-vital meter::-webkit-meter-optimum-value { background: linear-gradient(#b76149, #73241f); }
+.adventure-vital meter::-moz-meter-bar { background: linear-gradient(#b76149, #73241f); }
+
+.adventure-actions { display: flex; align-items: stretch; gap: 7px; }
+.adventure-tool, .adventure-route {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 39px;
+  padding: 0 10px;
+  border: 1px solid #6e573c;
+  background: linear-gradient(#382b20, #241c16);
+  color: var(--parchment);
+  font: 500 12px/1 system-ui, 'Microsoft YaHei', sans-serif;
+  white-space: nowrap;
+  text-decoration: none;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.adventure-tool::before { width: 8px; height: 8px; border: 1px solid #bd9a69; content: ''; }
+.adventure-tool-map::before { transform: rotate(45deg); }
+.adventure-tool:hover, .adventure-tool[aria-pressed='true'], .adventure-tool[aria-expanded='true'], .adventure-route:hover {
+  border-color: var(--bright-bronze);
+  background: #483626;
+}
+.adventure-tool:focus-visible, .adventure-route:focus-visible { outline: 2px solid #e8c997; outline-offset: 2px; }
+.adventure-tool kbd { color: #bc9c70; font-size: 10px; }
+.adventure-route { border-color: #99774e; color: #f5ddb2; }
+.adventure-route span { color: var(--bright-bronze); }
+#tipTxt, .adventure-hint { margin: 6px 0 0; color: #e6d3b6; font-size: 11px; text-align: center; text-shadow: 0 1px 5px #0c0806, 0 0 9px #0c0806; }
+.adventure-hint { margin: 0 0 8px; font-size: 13px; }
+
+.adventure-map {
+  position: fixed;
+  top: max(var(--edge), env(safe-area-inset-top));
+  right: max(var(--edge), env(safe-area-inset-right));
+  width: min(230px, calc(100vw - 32px), 40vh);
+  padding: 12px;
+}
+.adventure-map h2 { margin: 0 0 8px; font: 600 15px/1.1 Adventure Serif, SimSun, serif; letter-spacing: .08em; }
+.adventure-map canvas { display: block; width: 100%; height: auto; }
+.adventure-map-key { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 8px 0 0; color: #d1bc9a; font-size: 10px; }
+.adventure-map-key span::before { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #f2c984; content: ''; }
+.adventure-map-key span + span::before { border-radius: 0; background: #c57d63; transform: rotate(45deg); }
+.adventure-map-encounters {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 24px;
+  margin: 8px 0 0;
+  padding-inline-start: 16px;
+  color: #edb59f;
+  font-size: 11px;
+}
+
+#joy {
+  position: fixed;
+  display: none;
+  left: max(var(--edge), env(safe-area-inset-left));
+  bottom: max(127px, calc(env(safe-area-inset-bottom) + 120px));
+  width: 104px;
+  height: 104px;
+  border: 1px solid #b18b5ba6;
+  border-radius: 50%;
+  background: #231a12a1;
+  touch-action: none;
+}
+#joy .k { position: absolute; top: 50%; left: 50%; margin: -20px; width: 40px; height: 40px; border-radius: 50%; background: #a48356d4; box-shadow: inset 0 0 0 1px #dfbc83; pointer-events: none; }
+#log {
+  position: fixed;
+  top: max(62px, calc(var(--edge) + 50px));
+  left: max(var(--edge), env(safe-area-inset-left));
+  max-width: calc(100vw - 36px);
+  padding: 7px 10px;
+  background: var(--seal);
+  color: #f3cfad;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+#log:empty { display: none; }
+
+.combat-actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+.combat-actions .adventure-tool::before, .combat-prompt::before, .adventure-dialog .adventure-tool::before { display: none; }
+.combat-actions button:disabled, .adventure-choices button:disabled { opacity: .49; cursor: default; }
+.combat-actions button[hidden] { display: none; }
+.combat-actions button { touch-action: none; }
+.combat-actions button[data-ready='true'] { border-color: #74aa98; }
+#combat-floaters { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.combat-number {
+  position: absolute;
+  inset: 0 auto auto 0;
+  color: #ffe8b8;
+  font: 800 clamp(17px, 3vw, 26px) system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  -webkit-text-stroke: 3px #241b16;
+  paint-order: stroke fill;
+  text-shadow: 0 2px 6px #060707;
+}
+.combat-number--critical { color: #a8ffe2; font-size: clamp(22px, 4vw, 32px); }
+.combat-number--guard { color: #f0c17f; font-size: clamp(14px, 2.5vw, 18px); }
+.combat-number--hurt { color: #ff9986; }
+.combat-number--heal { color: #b7e8ac; }
+.adventure-dock { row-gap: 8px; }
+.combat-resources { margin-top: 4px; color: #cfb690; font-size: 11px; }
+#combat-objective { color: #ffda9f; max-width: min(62vw, 460px); }
+#combat-message {
+  min-height: 1.2em;
+  margin: 0 0 6px;
+  text-align: center;
+  color: #ffdd9b;
+  font-size: 13px;
+  text-shadow: 0 2px 5px #211810, 0 1px 9px #14100c;
+}
+.combat-interaction { display: flex; justify-content: center; margin-bottom: 5px; }
+.combat-prompt { min-height: 36px; border-color: var(--bright-bronze); }
+.combat-boss {
+  position: fixed;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(270px, 40vw);
+  color: #ffce9a;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 1px 7px black;
+}
+.combat-boss meter { display: block; width: 100%; height: 8px; }
+.combat-boss meter::-webkit-meter-bar { border-radius: 0; border: 1px solid #775240; background: #211614; }
+.combat-boss meter::-webkit-meter-optimum-value, .combat-boss meter::-moz-meter-bar { background: #a84d38; }
+.adventure-dialog {
+  box-sizing: border-box;
+  width: min(430px, calc(100vw - 32px));
+  max-height: 82vh;
+  padding: 23px;
+  border: 1px solid var(--bright-bronze);
+  background: #211b16;
+  color: var(--parchment);
+  box-shadow: 0 12px 60px #120c09;
+}
+.adventure-dialog::backdrop { background: #11100eac; }
+.adventure-dialog form { float: right; }
+.adventure-dialog h2 { margin: 3px 0 18px; font: 600 23px Adventure Serif, serif; }
+.adventure-choices { display: grid; gap: 8px; clear: both; }
+.adventure-choices button {
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid #72573b;
+  color: var(--parchment);
+  background: #31251c;
+  cursor: pointer;
+}
+.adventure-choices button[aria-pressed='true'] { border-color: var(--bright-bronze); }
+.adventure-choices span { display: block; margin-top: 5px; font-size: 12px; color: #d7c3a4; }
+
+@media (max-width: 540px) {
+  .adventure-dock { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 9px; }
+  .adventure-portrait { flex-basis: 36px; height: 42px; }
+  .adventure-character { gap: 7px; }
+  .adventure-vital strong { font-size: 13px; }
+  .adventure-life { gap: 2px; font-size: 9px; }
+  .adventure-actions { gap: 4px; }
+  .adventure-tool, .adventure-route { min-height: 38px; padding-inline: 6px; font-size: 11px; }
+  .adventure-tool::before, .adventure-tool kbd { display: none; }
+  .adventure-hint { font-size: 11px; }
+  .combat-boss { left: auto; right: 12px; transform: none; width: 25vw; font-size: 11px; }
+  .combat-actions { gap: 4px; }
+  #combat-message { font-size: 11px; }
+}
+
+@media (max-width: 360px) {
+  .adventure-dock { grid-template-columns: 1fr; }
+  .adventure-vital { max-width: none; }
+  .adventure-actions > * { flex: 1; }
+  #joy { bottom: max(214px, calc(env(safe-area-inset-bottom) + 204px)); }
+}
+@media (min-width: 361px) {
+  #joy { bottom: max(171px, calc(env(safe-area-inset-bottom) + 161px)); }
+}

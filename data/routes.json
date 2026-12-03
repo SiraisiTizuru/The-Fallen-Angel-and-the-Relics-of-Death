@@ -5,8 +5,23 @@
     "name": "灰烬渡口"
   },
   {
-    "path": "/ash-crossing.html",
-    "file": "ash-crossing.html",
+    "path": "/index.html?floor=1",
+    "file": "index.html",
+    "name": "灰烬地牢"
+  },
+  {
+    "path": "/index.html?view=skills",
+    "file": "index.html",
+    "name": "鹤允技能预览"
+  },
+  {
+    "path": "/maps/ash-crossing.html",
+    "file": "maps/ash-crossing.html",
     "name": "灰烬渡口"
+  },
+  {
+    "path": "/tools/heyun-ability-preview.html",
+    "file": "tools/heyun-ability-preview.html",
+    "name": "鹤允技能预览"
   }
 ]

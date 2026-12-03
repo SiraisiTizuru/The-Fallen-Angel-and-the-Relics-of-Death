@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#181410">
+  <link rel="icon" href="assets/art/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/art/icons/icon-192.png">
+  <title>堕落天使与死亡圣器</title>
+  <link rel="stylesheet" href="styles/adventure-hud.css">
+</head>
+<body class="adventure" data-map="empty">
+  <canvas id="cv" aria-label="营地游戏场景"></canvas>
+  <div class="adventure-shade" aria-hidden="true"></div>
+  <div id="joy"><div class="k"></div></div>
+  <div id="log" role="alert"></div>
+  <div id="perf" hidden></div>
+
+  <header class="adventure-location">
+    <h1>营地</h1>
+  </header>
+
+  <aside id="adventure-map" class="adventure-map" aria-labelledby="adventure-map-title" hidden>
+    <h2 id="adventure-map-title">营地地图</h2>
+    <canvas id="adventure-map-chart" width="360" height="360" aria-label="营地边界和鹤允当前位置"></canvas>
+    <p class="adventure-map-key"><span>当前位置</span></p>
+  </aside>
+
+  <footer class="adventure-overlay" aria-label="冒险界面">
+    <div class="adventure-dock">
+      <section class="adventure-character" aria-label="角色状态">
+        <div class="adventure-portrait"><img src="assets/art/ch/topdown/heyun/idle/dir_S.png" alt=""></div>
+        <div class="adventure-vital">
+          <strong>鹤允</strong>
+          <div class="adventure-life"><label for="adventure-life">生命</label><span id="adventure-life-value">100 / 100</span></div>
+          <meter id="adventure-life" min="0" max="100" value="100"></meter>
+        </div>
+      </section>
+      <nav class="adventure-actions" aria-label="冒险操作">
+        <button type="button" id="adventure-map-button" class="adventure-tool adventure-tool-map" aria-controls="adventure-map" aria-expanded="false">地图 <kbd>M</kbd></button>
+        <button type="button" id="adventure-view" class="adventure-tool adventure-tool-view" aria-label="切换视角，当前为俯视" aria-pressed="false"><span id="adventure-view-label">俯视</span> <kbd>C</kbd></button>
+        <a class="adventure-route" href="ash-crossing.html">灰烬渡口 <span aria-hidden="true">→</span></a>
+      </nav>
+    </div>
+    <p id="tipTxt">左键点击地面前往 · 按住左键持续移动 · WASD / 方向键</p>
+  </footer>
+
+  <script src="src/tiles.js"></script>
+  <script src="src/vendor/three.min.js"></script>
+  <script src="src/bake.js"></script>
+  <script src="src/pages/index-1.js"></script>
+  <script src="src/pages/adventure-hud.js"></script>
+  <script src="src/main.js"></script>
+  <!-- 旧版联机、射击、击杀统计、沙盒建造和竞速的入口已停用。旧模块保留在 src/。 -->
+</body>
+</html>
