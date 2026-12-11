@@ -7,12 +7,14 @@ function createCombatEffects(world, map) {
   const layer = document.getElementById('combat-floaters');
   const floating = [], transient = [];
   const screen = new THREE.Vector3();
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const labelOffsets = [[0, 0], [-28, -25], [28, -25], [0, -49], [-52, -38], [52, -38], [0, -71]];
   const colors = { danger: 0xf17d60, slash: 0xffde9c, fold: 0x9cf6dc, guard: 0xe0ba7b, heal: 0xaad8a4 };
 
   function dispose(object) {
     object.parent?.remove(object);
     object.traverse(child => {
-      child.geometry?.dispose();
+      if (!child.userData.sharedGeometry) child.geometry?.dispose();
       child.material?.dispose();
     });
   }
@@ -76,7 +78,8 @@ function createCombatEffects(world, map) {
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.075;
-    const vertices = rift ? [0, 0.09, 0, -0.32, 0.67, 0, 0, 1.35, 0, 0.32, 0.67, 0, 0, 0.09, 0]
+    const vertices = kind === 'landing' ? [-0.34, 0.085, 0, 0, 0.085, 0.34, 0.34, 0.085, 0, 0, 0.085, -0.34, -0.34, 0.085, 0]
+      : rift ? [0, 0.09, 0, -0.32, 0.67, 0, 0, 1.35, 0, 0.32, 0.67, 0, 0, 0.09, 0]
       : [-0.56, 0.08, 0, -0.56, 1.65, 0, 0.56, 1.65, 0, 0.56, 0.08, 0, -0.56, 0.08, 0];
     const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
     const rim = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color, transparent: true, toneMapped: false }));
@@ -127,29 +130,41 @@ function createCombatEffects(world, map) {
     element.textContent = text;
     layer.append(element);
     const drift = (floating.length % 3 - 1) * 16;
-    floating.push({ at: { ...at }, height, age: 0, drift, element });
+    floating.push({ at: { ...at }, height, age: 0, drift, element,
+      halfWidth: element.offsetWidth / 2 + 4, halfHeight: element.offsetHeight / 2 + 3 });
   }
 
   function update(dt) {
     const camera = world.getCamera();
     camera.updateMatrixWorld();
     const { width, height } = layer.getBoundingClientRect();
+    const occupied = [];
     for (let i = floating.length - 1; i >= 0; i--) {
       const item = floating[i];
       item.age += dt;
       if (item.age >= 0.83) {
         item.element.remove();
         floating.splice(i, 1);
-        continue;
       }
+    }
+    for (const item of floating) {
       screen.set(item.at.x, item.height, item.at.z).project(camera);
       const visible = screen.z > -1 && screen.z < 1 && Math.abs(screen.x) < 1.1 && Math.abs(screen.y) < 1.1;
-      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const t = item.age / 0.83;
-      const lift = reduced ? 10 : 10 + 43 * (1 - (1 - t) ** 2);
-      const x = (screen.x * 0.5 + 0.5) * width + (reduced ? item.drift : item.drift * t);
-      const y = (0.5 - screen.y * 0.5) * height - lift;
       item.element.hidden = !visible;
+      if (!visible) continue;
+      const t = item.age / 0.83;
+      const lift = reducedMotion.matches ? 10 : 10 + 43 * (1 - (1 - t) ** 2);
+      const baseX = (screen.x * 0.5 + 0.5) * width + (reducedMotion.matches ? 0 : item.drift * t);
+      const baseY = (0.5 - screen.y * 0.5) * height - lift;
+      const inView = (x, inset, full) => Math.max(inset, Math.min(full - inset, x));
+      if (!item.labelOffset) {
+        item.labelOffset = labelOffsets.find(([x, y]) => occupied.every(other =>
+          Math.abs(inView(baseX + x, item.halfWidth, width) - other.x) > item.halfWidth + other.halfWidth ||
+          Math.abs(inView(baseY + y, item.halfHeight, height) - other.y) > item.halfHeight + other.halfHeight)) ?? labelOffsets.at(-1);
+      }
+      const x = inView(baseX + item.labelOffset[0], item.halfWidth, width);
+      const y = inView(baseY + item.labelOffset[1], item.halfHeight, height);
+      occupied.push({ x, y, halfWidth: item.halfWidth, halfHeight: item.halfHeight });
       item.element.style.opacity = Math.min(1, (1 - t) * 3);
       item.element.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
     }

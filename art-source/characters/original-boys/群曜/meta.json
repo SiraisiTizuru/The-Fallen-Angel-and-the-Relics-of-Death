@@ -1,0 +1,63 @@
+{
+  "character": "群曜",
+  "design": "standard",
+  "sourceDesign": "群曜+西洛定理（存在性、共轭性与计数）+角色设计稿.png",
+  "directionCount": 64,
+  "walkFramesPerDirection": 8,
+  "imageFormat": "WebP RGBA",
+  "frameWidth": 186,
+  "frameHeight": 300,
+  "origin": {
+    "y": 289,
+    "x": 93
+  },
+  "degreesPerDirection": 5.625,
+  "angleConvention": "0 faces screen down; 16 right; 32 up; 48 left.",
+  "atlasWidth": 1488,
+  "atlasHeight": 2400,
+  "pages": [
+    {
+      "rows": 8,
+      "firstDirection": 0,
+      "file": "atlas-00.webp"
+    },
+    {
+      "rows": 8,
+      "firstDirection": 8,
+      "file": "atlas-01.webp"
+    },
+    {
+      "rows": 8,
+      "firstDirection": 16,
+      "file": "atlas-02.webp"
+    },
+    {
+      "rows": 8,
+      "firstDirection": 24,
+      "file": "atlas-03.webp"
+    },
+    {
+      "rows": 8,
+      "firstDirection": 32,
+      "file": "atlas-04.webp"
+    },
+    {
+      "rows": 8,
+      "firstDirection": 40,
+      "file": "atlas-05.webp"
+    },
+    {
+      "rows": 8,
+      "firstDirection": 48,
+      "file": "atlas-06.webp"
+    },
+    {
+      "rows": 8,
+      "firstDirection": 56,
+      "file": "atlas-07.webp"
+    }
+  ],
+  "rowForDirection": "direction % 8",
+  "columnForFrame": "frame index 0–7",
+  "frameRatePreview": 12
+}

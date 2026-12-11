@@ -4,8 +4,8 @@
   function nextOpacity(previous, occluded, dt) {
     const target = occluded ? 0.28 : 1;
     if (previous === target) return previous;
-    const next = previous + (target - previous) * (1 - Math.exp(-dt * (occluded ? 17 : 10)));
-    return Math.abs(target - next) < 0.015 ? target : next;
+    const next = previous + (target - previous) * (1 - Math.exp(-dt * (occluded ? 4.6 : 3.5)));
+    return Math.abs(target - next) < 0.003 ? target : next;
   }
 
   function applyOpacity(meshes, materials, opacity) {

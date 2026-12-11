@@ -31,8 +31,11 @@ body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) { backgroun
   background: linear-gradient(0deg, #15110e87, transparent 24%, transparent 89%, #15110e50);
 }
 body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) .adventure-shade {
-  background: radial-gradient(ellipse at 50% 47%, transparent 45%, #0e110e50 100%),
-    linear-gradient(0deg, #12110dcc, transparent 25%, transparent 89%, #12110d81);
+  background: radial-gradient(ellipse at 50% 47%, transparent 57%, #12161333 100%),
+    linear-gradient(0deg, #14141085, transparent 23%, transparent 92%, #14141040);
+}
+body[data-lighting='dungeon'] .adventure-shade {
+  background: linear-gradient(0deg, #11141952, transparent 19%, transparent 94%, #11141933);
 }
 
 .adventure-location {
@@ -130,6 +133,7 @@ body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) .adventure-
 }
 .adventure-tool::before { width: 8px; height: 8px; border: 1px solid #bd9a69; content: ''; }
 .adventure-tool-map::before { transform: rotate(45deg); }
+.adventure-tool-bag::before { border-radius: 3px 3px 2px 2px; }
 .adventure-tool:hover, .adventure-tool[aria-pressed='true'], .adventure-tool[aria-expanded='true'], .adventure-route:hover {
   border-color: var(--bright-bronze);
   background: #483626;
@@ -176,6 +180,7 @@ body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) .adventure-
   touch-action: none;
 }
 #joy .k { position: absolute; top: 50%; left: 50%; margin: -20px; width: 40px; height: 40px; border-radius: 50%; background: #a48356d4; box-shadow: inset 0 0 0 1px #dfbc83; pointer-events: none; }
+#adventure-move { display: none; }
 #log {
   position: fixed;
   top: max(62px, calc(var(--edge) + 50px));
@@ -268,6 +273,72 @@ body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) .adventure-
 }
 .adventure-choices button[aria-pressed='true'] { border-color: var(--bright-bronze); }
 .adventure-choices span { display: block; margin-top: 5px; font-size: 12px; color: #d7c3a4; }
+.inventory-dialog { width: min(438px, calc(100vw - 28px)); }
+.inventory-equipped {
+  clear: both;
+  margin: 0 0 14px;
+  padding: 9px 10px;
+  border-left: 2px solid var(--bright-bronze);
+  background: #32271e;
+  color: var(--parchment);
+  font-size: 13px;
+}
+.inventory-slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inventory-slot {
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 54px;
+  padding: 5px;
+  border: 1px solid #745d43;
+  background: linear-gradient(#382b20, #2c211a);
+  color: #ead0a7;
+  font: 600 24px/1 Adventure Serif, SimSun, serif;
+  cursor: pointer;
+}
+.inventory-slot[data-kind='potion'] { color: #f0a397; }
+.inventory-slot--empty { border-color: #463929; background: #1a1613; cursor: default; }
+.inventory-slot--equipped::before {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 5px;
+  height: 5px;
+  background: #b9d6a8;
+  transform: rotate(45deg);
+  content: '';
+}
+.inventory-slot:hover:not(.inventory-slot--empty), .inventory-slot[aria-pressed='true'] { border-color: #e3ba7f; }
+.inventory-slot[aria-pressed='true'] { background: #523924; }
+.inventory-slot:focus-visible { outline: 2px solid #f3d7ac; outline-offset: 2px; }
+.inventory-quantity {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  color: var(--parchment);
+  font: 600 12px/1 system-ui, sans-serif;
+}
+.inventory-detail {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #745d43;
+}
+.inventory-detail h3 { margin: 0 0 4px; font-size: 14px; }
+.inventory-detail p { margin: 0; color: #dfc6a7; font-size: 12px; line-height: 1.5; }
+.inventory-detail button:disabled { opacity: .55; cursor: default; }
 
 @media (max-width: 540px) {
   .adventure-dock { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 9px; }
@@ -289,7 +360,188 @@ body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) .adventure-
   .adventure-vital { max-width: none; }
   .adventure-actions > * { flex: 1; }
   #joy { bottom: max(214px, calc(env(safe-area-inset-bottom) + 204px)); }
+  .combat-expanded #joy { bottom: max(252px, calc(env(safe-area-inset-bottom) + 242px)); }
 }
 @media (min-width: 361px) {
   #joy { bottom: max(171px, calc(env(safe-area-inset-bottom) + 161px)); }
+  .combat-expanded #joy { bottom: max(212px, calc(env(safe-area-inset-bottom) + 202px)); }
+}
+
+@media (pointer: coarse) {
+  body[data-map='ash-crossing'] {
+    --touch-left: max(12px, env(safe-area-inset-left));
+    --touch-right: max(12px, env(safe-area-inset-right));
+    --touch-bottom: max(10px, env(safe-area-inset-bottom));
+    --touch-top: max(8px, env(safe-area-inset-top));
+    --touch-buttons: clamp(174px, 32vw, 224px);
+  }
+  [data-map='ash-crossing'] .adventure-location {
+    top: var(--touch-top);
+    left: var(--touch-left);
+    max-width: calc(100% - var(--touch-left) - var(--touch-right) - 110px);
+    padding: 2px 7px 3px;
+  }
+  [data-map='ash-crossing'] .adventure-location h1 { font-size: 19px; }
+  [data-map='ash-crossing'] .adventure-location p { margin-top: 3px; font-size: 11px; }
+  [data-map='ash-crossing'] .adventure-overlay,
+  [data-map='ash-crossing'] .adventure-dock { display: contents; }
+  [data-map='ash-crossing'] .adventure-dock::before,
+  [data-map='ash-crossing'] .adventure-dock::after,
+  [data-map='ash-crossing'] .adventure-tool kbd,
+  [data-map='ash-crossing'] .adventure-tool::before,
+  [data-map='ash-crossing'] #tipTxt { display: none; }
+  [data-map='ash-crossing'] .adventure-character {
+    position: fixed;
+    top: calc(var(--touch-top) + 68px);
+    left: var(--touch-left);
+    width: min(155px, 44vw);
+    pointer-events: none;
+    gap: 5px;
+    padding: 4px;
+    border: 1px solid #8e714b9c;
+    background: #211a14d9;
+  }
+  [data-map='ash-crossing'] .adventure-portrait { flex-basis: 30px; height: 34px; }
+  [data-map='ash-crossing'] .adventure-vital strong { font-size: 13px; }
+  [data-map='ash-crossing'] .combat-resources { font-size: 9px; }
+  [data-map='ash-crossing'] .adventure-actions,
+  [data-map='ash-crossing'] .combat-actions {
+    position: fixed;
+    right: var(--touch-right);
+    z-index: 3;
+    gap: 4px;
+  }
+  [data-map='ash-crossing'] .adventure-actions { top: var(--touch-top); }
+  [data-map='ash-crossing'] .combat-actions {
+    bottom: var(--touch-bottom);
+    width: var(--touch-buttons);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    pointer-events: none;
+  }
+  [data-map='ash-crossing'] #combat-basic {
+    grid-column: 3;
+    grid-row: 1;
+    background: linear-gradient(#704335, #44261d);
+    border-color: #c38c60;
+  }
+  [data-map='ash-crossing'] #combat-skill { grid-column: 2; grid-row: 1; }
+  [data-map='ash-crossing'] .adventure-tool {
+    box-sizing: border-box;
+    min-width: 48px;
+    min-height: 44px;
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+  [data-map='ash-crossing'] #adventure-move {
+    display: grid;
+    position: fixed;
+    z-index: 3;
+    left: var(--touch-left);
+    bottom: var(--touch-bottom);
+    width: clamp(88px, 26vw, 108px);
+    aspect-ratio: 1;
+    place-items: center;
+    touch-action: none;
+    border: 1px solid #bb9a6b;
+    border-radius: 50%;
+    background: radial-gradient(circle, #59452a9c, #201a14bb 69%, #a3825566 70%, #201a14bb 73%);
+  }
+  [data-map='ash-crossing'] #adventure-move span {
+    width: 36%;
+    aspect-ratio: 1;
+    border: 1px solid #dbb982;
+    border-radius: 50%;
+    background: #95744ddd;
+    box-shadow: 0 2px 7px #160f0aa6;
+    pointer-events: none;
+  }
+  [data-map='ash-crossing'] :is(#combat-message, .combat-interaction, #ash-hint) {
+    position: fixed;
+    z-index: 3;
+    left: var(--touch-left);
+    right: var(--touch-right);
+    margin: 0;
+    text-align: center;
+    pointer-events: none;
+  }
+  [data-map='ash-crossing'] #ash-hint { bottom: calc(var(--touch-bottom) + 151px); font-size: 11px; }
+  [data-map='ash-crossing'] .combat-interaction { bottom: calc(var(--touch-bottom) + 171px); }
+  [data-map='ash-crossing'] #combat-message { bottom: calc(var(--touch-bottom) + 220px); font-size: 11px; }
+  [data-map='ash-crossing'] .combat-boss {
+    top: calc(var(--touch-top) + 53px);
+    right: var(--touch-right);
+    left: auto;
+    width: min(155px, 38vw);
+    transform: none;
+  }
+  [data-map='ash-crossing'] .adventure-map {
+    z-index: 4;
+    top: calc(var(--touch-top) + 50px);
+    right: var(--touch-right);
+    width: min(215px, calc(100vw - var(--touch-left) - var(--touch-right) - 18px));
+    max-height: calc(100dvh - var(--touch-top) - var(--touch-bottom) - 86px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+  [data-map='ash-crossing'] .adventure-dialog {
+    max-height: calc(100dvh - var(--touch-top) - var(--touch-bottom) - 12px);
+    padding: 12px;
+    overscroll-behavior: contain;
+  }
+  [data-map='ash-crossing'] #log { left: var(--touch-left); }
+  [data-map='ash-crossing'] .home-tools { bottom: calc(var(--touch-bottom) + 115px); }
+  [data-map='ash-crossing'] .home-tools button { min-height: 44px; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) {
+  [data-map='ash-crossing'] .adventure-character { top: calc(var(--touch-top) + 87px); }
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  [data-map='ash-crossing'] :is(#combat-message, .combat-interaction, #ash-hint) {
+    left: calc(var(--touch-left) + 116px);
+    right: calc(var(--touch-right) + var(--touch-buttons) + 8px);
+  }
+  [data-map='ash-crossing'] #ash-hint { bottom: var(--touch-bottom); }
+  [data-map='ash-crossing'] .combat-interaction { bottom: calc(var(--touch-bottom) + 22px); }
+  [data-map='ash-crossing'] #combat-message { bottom: calc(var(--touch-bottom) + 71px); }
+  [data-map='ash-crossing'] .combat-boss { top: var(--touch-top); right: 50%; transform: translateX(50%); }
+  [data-map='ash-crossing'] .home-tools {
+    left: calc(var(--touch-left) + 116px);
+    right: var(--touch-right);
+    bottom: var(--touch-bottom);
+    width: min(520px, calc(100vw - var(--touch-left) - var(--touch-right) - 116px));
+    transform: none;
+  }
+}
+
+.home-tools {
+  position: fixed; z-index: 12; bottom: max(18px, env(safe-area-inset-bottom));
+  left: 50%; transform: translateX(-50%); width: min(520px, 94vw);
+  box-sizing: border-box; padding: 10px 14px; color: #f5e0bd;
+  border: 1px solid #92734b; background: #251d17ed;
+  box-shadow: 0 7px 28px #07090990; font: 14px/1.45 "Microsoft YaHei", sans-serif;
+}
+.home-tools[hidden], .home-editor[hidden] { display: none; }
+.home-tools-bar, .home-edit-actions { display: flex; align-items: center; gap: 9px; }
+.home-tools-bar strong, .home-edit-actions span { flex: 1; }
+.home-tools-bar strong { font: 600 18px/1.4 serif; }
+.home-tools button {
+  font: inherit; cursor: pointer; padding: 6px 10px; color: #edddc3;
+  background: #372d24; border: 1px solid #745e47;
+}
+.home-tools button:hover, .home-tools button:focus-visible, .home-tools button[aria-pressed="true"] {
+  border-color: #e4b975; background: #58432c;
+}
+.home-tools button:disabled { opacity: .45; cursor: default; }
+.home-catalog { display: grid; grid-template-columns: repeat(6,1fr); gap: 5px; margin: 9px 0; }
+.home-catalog button { display: grid; justify-items: center; padding: 4px; font-size: 13px; }
+.home-catalog img { width: 37px; height: 37px; object-fit: contain; }
+.home-edit-actions { color: #d7c2a5; font-size: 13px; }
+.in-tent .adventure-overlay, .in-tent #combat-objective { display: none; }
+@media (max-height: 500px) {
+  .home-tools { bottom: 4px; padding: 5px 9px; }
+  .home-catalog img { height: 25px; }
 }

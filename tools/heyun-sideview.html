@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>鹤允 · 枪系攻击动画</title>
+  <link rel="stylesheet" href="../styles/tools/heyun-sideview.css">
+  <script defer src="../assets/art/ch/sideview/heyun/spear/manifest.js"></script>
+  <script defer src="../src/tools/heyun-sideview.js"></script>
+</head>
+<body>
+  <main>
+    <header class="heading">
+      <div>
+        <p class="series">坠天使与死亡圣物</p>
+        <h1>鹤允 <span>枪系攻击动画</span></h1>
+      </div>
+      <p class="format">2D 横版 <span>24 FPS</span></p>
+    </header>
+    <nav id="clips" aria-label="选择动作"></nav>
+    <section class="viewer" aria-label="动画预览">
+      <header class="clip-info">
+        <div>
+          <h2 id="name"></h2>
+          <p id="description"></p>
+        </div>
+        <div class="direction" role="group" aria-label="显示方向">
+          <button type="button" data-mode="left">朝左</button>
+          <button type="button" data-mode="both" aria-pressed="true">双向</button>
+          <button type="button" data-mode="right">朝右</button>
+        </div>
+      </header>
+      <div id="stage" class="stage" data-mode="both">
+        <div class="pane" data-direction="left">
+          <span class="pane-label">← 朝左</span>
+          <canvas id="left" width="512" height="320" aria-label="朝左的鹤允"></canvas>
+        </div>
+        <div class="pane" data-direction="right">
+          <span class="pane-label">朝右 →</span>
+          <canvas id="right" width="512" height="320" aria-label="朝右的鹤允"></canvas>
+        </div>
+      </div>
+      <p id="error" role="alert" hidden></p>
+      <div class="controls">
+        <div class="transport">
+          <button type="button" id="previous" aria-label="上一帧">−1</button>
+          <button type="button" id="play">暂停</button>
+          <button type="button" id="next" aria-label="下一帧">+1</button>
+        </div>
+        <div class="timeline">
+          <input type="range" id="frame" min="0" value="0" aria-label="动画帧">
+          <div id="hits" class="hits"></div>
+        </div>
+        <output id="counter" for="frame"></output>
+        <label class="speed">速度
+          <select id="speed">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+          </select>
+        </label>
+      </div>
+    </section>
+    <footer>
+      <div id="events"></div>
+      <div class="downloads" aria-label="当前动作素材">
+        <a id="download-left" download>左向 PNG</a>
+        <a id="download-right" download>右向 PNG</a>
+        <a href="../assets/art/ch/sideview/heyun/spear/manifest.json" download>帧数据 JSON</a>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

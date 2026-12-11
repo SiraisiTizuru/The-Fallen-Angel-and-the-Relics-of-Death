@@ -8,9 +8,7 @@
   ];
   const colliders = [
     ...[...layout.walls, ...layout.fences, ...layout.tents, ...layout.landmarks].map(item => ({ id: item.id, box: box(item) })),
-    ...layout.boulders.map(([x, z, size], i) => ({ id: `boulder-${i}`, box: box({ x, z, width: size * 0.88, depth: size * 0.7, height: size * 0.76 }) })),
     ...layout.graves.map(([x, z], i) => ({ id: `grave-${i}`, box: box({ x, z, width: 0.7, depth: 1.15, height: 0.92 }) })),
-    ...layout.trees.map(([x, z, height], i) => ({ id: `tree-${i}`, box: box({ x, z, width: height * 0.15, depth: height * 0.15, height }) })),
     ...layout.lights.map(([x, z, height], i) => ({ id: `torch-${i}`, box: box({ x: x + 0.03, z, width: 0.18, depth: 0.18, height }) })),
   ];
 
@@ -30,7 +28,22 @@
     }
   }
 
+  let activeTent = null;
+  let homeObstacles = [];
+  function setTent(tent, obstacles = []) {
+    activeTent = tent;
+    homeObstacles = obstacles;
+    navigationCells.fill(undefined);
+  }
+  function tentDoor(tent) {
+    return { x: tent.x, z: tent.z + tent.depth / 2 + 0.62 };
+  }
   function isBlocked(x, z, radius = playerRadius) {
+    if (activeTent) {
+      return Math.abs(x - activeTent.x) + radius > activeTent.width / 2 ||
+        Math.abs(z - activeTent.z) + radius > activeTent.depth / 2 ||
+        homeObstacles.some(item => Math.hypot(x - item.x, z - item.z) < radius + item.radius);
+    }
     if (x - radius < bounds.minX || x + radius > bounds.maxX || z - radius < bounds.minZ || z + radius > bounds.maxZ) return true;
     const nearby = radius <= playerRadius ? collisionBuckets[bucketRow(z) * bucketColumns + bucketColumn(x)] : colliders;
     for (const { box: b } of nearby) {
@@ -96,31 +109,55 @@
 
   function findPath(x, z, targetX, targetZ) {
     const from = { x, z };
+    const limits = activeTent ? { minX: activeTent.x - activeTent.width / 2, maxX: activeTent.x + activeTent.width / 2,
+      minZ: activeTent.z - activeTent.depth / 2, maxZ: activeTent.z + activeTent.depth / 2 } : bounds;
     const target = {
-      x: Math.max(bounds.minX + playerRadius, Math.min(bounds.maxX - playerRadius, targetX)),
-      z: Math.max(bounds.minZ + playerRadius, Math.min(bounds.maxZ - playerRadius, targetZ)),
+      x: Math.max(limits.minX + playerRadius, Math.min(limits.maxX - playerRadius, targetX)),
+      z: Math.max(limits.minZ + playerRadius, Math.min(limits.maxZ - playerRadius, targetZ)),
     };
     if (canWalkSegment(from, target)) return [target];
     const start = cellNear(from, true), end = cellNear(target, false);
     if (!start || !end) return [];
 
-    const cost = new Float64Array(navigationCells.length).fill(Infinity);
-    const parent = new Int32Array(navigationCells.length).fill(-1);
-    const queued = new Uint8Array(navigationCells.length);
-    const estimate = cell => Math.hypot(cell.x - end.x, cell.z - end.z);
-    const open = [start];
-    const score = new Float64Array(navigationCells.length);
-    cost[start.id] = 0;
-    score[start.id] = estimate(start);
-    queued[start.id] = 1;
-    let closest = start, closestGap = score[start.id];
+    const costs = new Map();
+    const parents = new Map();
+    function estimate(cell) {
+      const dx = Math.abs(cell.x - end.x), dz = Math.abs(cell.z - end.z);
+      return Math.max(dx,dz) + (Math.SQRT2 - 1) * Math.min(dx,dz);
+    }
+    const open = [];
+    // Long trips span hundreds of fine-grid nodes. A binary heap also keeps
+    // short click-to-walk queries independent of the total world dimensions.
+    function enqueue(cell, cost) {
+      const entry = { cell, cost, score: cost + 1.06 * estimate(cell) };
+      let i = open.length;
+      open.push(entry);
+      while (i > 0) {
+        const parent = (i - 1) >> 1;
+        if (open[parent].score <= entry.score) break;
+        open[i] = open[parent]; i = parent;
+      }
+      open[i] = entry;
+    }
+    function pop() {
+      const first = open[0], last = open.pop();
+      if (!open.length) return first;
+      let i = 0;
+      while (2*i+1 < open.length) {
+        let child = 2*i+1;
+        if (child+1 < open.length && open[child+1].score < open[child].score) child++;
+        if (open[child].score >= last.score) break;
+        open[i] = open[child]; i = child;
+      }
+      open[i] = last;
+      return first;
+    }
+    costs.set(start.id, 0);
+    enqueue(start, 0);
+    let closest = start, closestGap = estimate(start);
     while (open.length) {
-      let index = 0;
-      for (let i = 1; i < open.length; i++) if (score[open[i].id] < score[open[index].id]) index = i;
-      const cell = open[index];
-      open[index] = open[open.length - 1];
-      open.pop();
-      queued[cell.id] = 0;
+      const { cell, cost } = pop();
+      if (cost > costs.get(cell.id)) continue;
       const gap = estimate(cell);
       if (gap < closestGap) { closest = cell; closestGap = gap; }
       if (cell === end) break;
@@ -128,18 +165,17 @@
         const column = cell.column + dx, row = cell.row + dz;
         if (column < 0 || column >= columns || row < 0 || row >= rows) continue;
         const next = navigationCell(column, row);
-        const nextCost = cost[cell.id] + cellSize * (dx && dz ? Math.SQRT2 : 1);
-        if (next.blocked || nextCost >= cost[next.id] || !canWalkSegment(cell, next)) continue;
-        parent[next.id] = cell.id;
-        cost[next.id] = nextCost;
-        score[next.id] = nextCost + estimate(next);
-        if (!queued[next.id]) { queued[next.id] = 1; open.push(next); }
+        const nextCost = costs.get(cell.id) + cellSize * (dx && dz ? Math.SQRT2 : 1);
+        if (next.blocked || nextCost >= (costs.get(next.id) ?? Infinity) || !canWalkSegment(cell, next)) continue;
+        parents.set(next.id, cell.id);
+        costs.set(next.id, nextCost);
+        enqueue(next, nextCost);
       }
     }
     if (closest === start && start !== end) return [];
 
     const raw = [];
-    for (let id = closest.id; id >= 0; id = parent[id]) raw.push(navigationCells[id]);
+    for (let id = closest.id; id !== undefined; id = parents.get(id)) raw.push(navigationCells[id]);
     raw.reverse();
     if (closest === end && canWalkSegment(end, target)) raw.push(target);
     const path = [];
@@ -171,6 +207,7 @@
   }
 
   function areaAt(x, z) {
+    if (activeTent) return activeTent;
     if (Math.hypot(x - layout.exit.x, z - layout.exit.z) <= layout.exit.radius) return layout.exit;
     return layout.areas.find(area => area.id !== 'moor' && Math.abs(x - area.x) <= area.width / 2 && Math.abs(z - area.z) <= area.depth / 2)
       || layout.areas.find(area => area.id === 'moor');
@@ -178,8 +215,11 @@
 
   function create(THREE, scene) {
     const group = new THREE.Group();
-    group.name = layout.id;
-    scene.add(group);
+    const worldRoot = new THREE.Group();
+    worldRoot.name = layout.id;
+    group.name = 'crossing-outdoors';
+    worldRoot.add(group);
+    scene.add(worldRoot);
 
     let seed = layout.seed;
     function random() {
@@ -250,13 +290,9 @@
     const material = (color, map = grit, extra = {}) => new THREE.MeshStandardMaterial({
       color: paint(color), map, roughness: 0.95, ...extra,
     });
-    const mortar = material(0x343533), stone = [0x61605a, 0x777365, 0x4c504a, 0x555952, 0x69675c].map(color => material(color));
+    const stone = [0x61605a, 0x777365, 0x4c504a, 0x555952, 0x69675c].map(color => material(color));
     const wood = material(0x57453b, fibers), darkWood = material(0x332f2b, fibers);
     const iron = material(0x383c3d, grit, { roughness: 0.7, metalness: 0.3 });
-    const moss = material(0x54563a), bark = material(0x494039, fibers);
-    const crevice = material(0x151617, null), slate = material(0x3a4546);
-    const rubble = new THREE.DodecahedronGeometry(0.62, 0);
-    const boulder = new THREE.IcosahedronGeometry(0.68, 0);
     const shadow = new THREE.PlaneGeometry(1, 1);
     const glowCanvas = document.createElement('canvas');
     glowCanvas.width = glowCanvas.height = 96;
@@ -289,14 +325,52 @@
       }
       return min;
     }
-    const terrain = new THREE.PlaneGeometry(124, 116, 204, 190);
+    const textures = new Map();
+    function artTexture(key) {
+      if (!textures.has(key)) {
+        const texture = new THREE.TextureLoader().load(root.AshCrossingArt[key]);
+        texture.encoding = THREE.sRGBEncoding;
+        texture.anisotropy = 4;
+        textures.set(key, texture);
+      }
+      return textures.get(key);
+    }
+    // Raycasting a painted plane also hits transparent sky between peaks.
+    // Cache a small alpha mask per image, sampled only after a geometry hit.
+    const coverage = new WeakMap();
+    function coversPixel(hit) {
+      const texture = hit.object.material.map, image = texture?.image;
+      if (!hit.uv || !image || !hit.object.material.alphaTest) return true;
+      if (!coverage.has(texture)) {
+        const buffer = document.createElement('canvas');
+        buffer.width = buffer.height = 192;
+        const context = buffer.getContext('2d');
+        context.drawImage(image, 0, 0, 192, 192);
+        coverage.set(texture, context.getImageData(0, 0, 192, 192).data);
+      }
+      const u = clamp(Math.floor(hit.uv.x * 192), 0, 191);
+      const v = clamp(Math.floor((1 - hit.uv.y) * 192), 0, 191);
+      return coverage.get(texture)[(v * 192 + u) * 4 + 3] > 72;
+    }
+    const artMaterials = new Map();
+    function artMaterial(key) {
+      if (!artMaterials.has(key)) artMaterials.set(key, new THREE.MeshBasicMaterial({
+        map: artTexture(key), alphaTest: 0.035, side: THREE.DoubleSide, toneMapped: false,
+      }));
+      return artMaterials.get(key);
+    }
+    const moor = artTexture('moor'), mud = artTexture('mud');
+    mud.wrapS = mud.wrapT = THREE.MirroredRepeatWrapping;
+    moor.wrapS = moor.wrapT = THREE.MirroredRepeatWrapping;
+    const terrain = new THREE.PlaneGeometry(bounds.maxX - bounds.minX + 160, bounds.maxZ - bounds.minZ + 160, 320, 296);
     terrain.rotateX(-Math.PI / 2);
-    terrain.translate(39, 0, 33);
+    terrain.translate((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
     const pos = terrain.attributes.position;
     const uv = terrain.attributes.uv;
-    const soil = paint(0x4c5140), wet = paint(0x34423c), road = paint(0x74604a);
-    const edge = paint(0x26312e), color = new THREE.Color();
+    const soil = paint(0xbabdb9), wet = paint(0x89989b), road = paint(0xb7aaa4);
+    const edge = paint(0xa2acad), color = new THREE.Color();
     const colors = new Float32Array(pos.count * 3);
+    const mudWeight = new Float32Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i);
       const lichen = 0.48 + Math.sin(x * 0.29 - z * 0.42) * 0.24 + Math.cos(z * 0.77 + x * 0.31) * 0.21;
@@ -304,57 +378,37 @@
       const distance = roadDistance(x, z) + scuff;
       const camp = 1 - smooth(4.5, 10, Math.hypot(x - 64, (z - 50) * 1.13));
       color.copy(soil).lerp(wet, clamp(lichen, 0, 1));
-      color.lerp(road, Math.max(camp * 0.65, 1 - smooth(-0.85, 0.86, distance)));
+      mudWeight[i] = Math.max(camp * 0.73, 1 - smooth(-0.85, 0.86, distance));
+      color.lerp(road, mudWeight[i]);
       const margin = Math.min(x - bounds.minX, bounds.maxX - x, z - bounds.minZ, bounds.maxZ - z);
       color.lerp(edge, 1 - smooth(-6, 2.5, margin));
       color.multiplyScalar(0.84 + random() * 0.25 + scuff * 0.17);
       color.toArray(colors, i * 3);
-      uv.setXY(i, x / 4.8, z / 4.8);
+      uv.setXY(i, x / 7, z / 7);
     }
     terrain.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    mesh(group, terrain, material(0xffffff, grit, { vertexColors: true, bumpMap: grit, bumpScale: 0.07 }), 0, 0, 0).castShadow = false;
+    terrain.setAttribute('mudWeight', new THREE.BufferAttribute(mudWeight, 1));
+    const groundMaterial = material(0xffffff, moor, { vertexColors: true });
+    groundMaterial.onBeforeCompile = shader => {
+      shader.uniforms.mudMap = { value: mud };
+      shader.vertexShader = 'attribute float mudWeight; varying float vMud;\n' + shader.vertexShader
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMud = mudWeight;');
+      shader.fragmentShader = 'uniform sampler2D mudMap; varying float vMud;\n' + shader.fragmentShader
+        .replace('#include <map_fragment>', 'diffuseColor *= mix(mapTexelToLinear(texture2D(map, vUv)), mapTexelToLinear(texture2D(mudMap, vUv * 1.43)), vMud);');
+    };
+    mesh(group, terrain, groundMaterial, 0, 0, 0).castShadow = false;
 
     const occluders = [];
-    function occluder(spec, parts, bottom = 0) {
+    function occluder(spec) {
       const object = makeGroup();
       object.name = spec.id;
-      occluders.push({ object, parts: parts || [box(spec, bottom)], meshes: [], opacity: 1 });
+      occluders.push({ object, meshes: [], opacity: 1 });
       return object;
-    }
-    function masonry(parent, x, z, w, d, h) {
-      block(parent, mortar, x, (h - 0.32) / 2, z, w - 0.12, h - 0.32, d - 0.1);
-      const alongX = w >= d, length = alongX ? w : d;
-      const rows = Math.ceil(h / 0.66), layer = h / rows;
-      for (let row = 0; row < rows; row++) {
-        let cursor = -length / 2;
-        while (cursor < length / 2 - 0.025) {
-          const size = Math.min(length / 2 - cursor, mix(0.48, 1.5, random()));
-          const offset = cursor + size / 2;
-          const top = row === rows - 1;
-          const blockHeight = top ? layer * mix(0.45, 0.97, random()) : layer * mix(0.88, 0.97, random());
-          const thickness = (alongX ? d : w) * mix(0.9, 1.1, random());
-          const mat = stone[Math.floor(random() * stone.length)];
-          const rock = block(parent, mat, x + (alongX ? offset : 0), row * layer + blockHeight / 2, z + (alongX ? 0 : offset),
-            alongX ? size * 0.98 : thickness, blockHeight, alongX ? thickness : size * 0.98);
-          if (top) rock.rotation.y = (random() - 0.5) * 0.18;
-          cursor += size;
-        }
-      }
-    }
-    function arch(parent, x, z, spring, radius, thickness, depth, from = 0, to = Math.PI) {
-      const wedges = 13;
-      for (let i = 0; i < wedges; i++) {
-        const angle = mix(from, to, (i + 0.5) / wedges);
-        const r = radius + thickness / 2;
-        const voussoir = block(parent, stone[i % stone.length], x + Math.cos(angle) * r, spring + Math.sin(angle) * r, z,
-          thickness, 2 * r * Math.sin((to - from) / (2 * wedges)) * 0.99, depth);
-        voussoir.rotation.z = angle;
-      }
     }
     const detail = makeGroup();
     const waterDetails = makeGroup();
-    const pooledWater = material(0x414c46, null, { roughness: 0.24, metalness: 0.08 });
-    const wetMud = material(0x443e33, grit, { roughness: 0.67 });
+    const pooledWater = material(0x657278, glow, { transparent: true, opacity: 0.34, depthWrite: false, roughness: 0.38 });
+    const wetMud = material(0x202729, glow, { transparent: true, opacity: 0.4, depthWrite: false, roughness: 0.74 });
     for (const [x, z, w, d] of layout.puddles) {
       const shape = new THREE.Shape();
       for (let i = 0; i < 19; i++) {
@@ -371,100 +425,125 @@
       const surface = mesh(waterDetails, puddle, pooledWater, x, 0.02, z);
       surface.rotation.copy(bank.rotation);
     }
-    for (const wall of layout.walls) {
-      const { id, x, z, width: w, depth: d, height: h } = wall;
-      const wallTop = id === 'tower' ? 5.5 : h;
-      const parts = [box({ ...wall, height: wallTop })];
-      if (id === 'tower') parts.push(box({ ...wall, height: 3, width: 3.45, depth: 3.55 }, wallTop));
-      const parent = h > 2 ? occluder(wall, parts) : detail;
-      masonry(parent, x, z, w, d, wallTop);
-      contact(x, z, w + 1.8, d + 1.6);
-      if (id === 'tower') {
-        block(parent, stone[1], x, 5.5, z, 4.55, 0.24, 4.8);
-        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-          const pier = block(parent, stone[sx === sz ? 0 : 2], x + sx * 1.57, 6.63, z + sz * 1.65, 0.72, 2.75, 0.8);
-          pier.rotation.z = sx * (sz === 1 ? 0.045 : -0.025);
-        }
-        block(parent, stone[1], x, 7.93, z + 1.65, 3.88, 0.48, 0.82);
-        block(parent, stone[2], x + 1.52, 8.23, z - 0.42, 0.8, 0.83, 2.8);
-        beam(parent, darkWood, [x - 1.6, 7.65, z], [x + 1.6, 7.65, z], 0.16, cylinder);
-        mesh(parent, new THREE.CylinderGeometry(0.31, 0.62, 0.8, 10), material(0x796040, grit, { metalness: 0.32 }), x, 7.06, z);
-        mesh(parent, rubble, iron, x, 6.57, z).scale.setScalar(0.28);
-        block(parent, crevice, x + w / 2 + 0.045, 3.3, z + 0.14, 0.045, 1.45, 0.45);
+    const west = layout.walls.find(w => w.id === 'chapel-west').x;
+    const east = layout.walls.find(w => w.id === 'chapel-east').x;
+    const front = layout.walls.find(w => w.id === 'chapel-front-west').z;
+    const back = layout.walls.find(w => w.id === 'crypt-front').z;
+    const chapel = occluder({ id: 'chapel-exterior', x: (west + east) / 2, z: (front + back) / 2,
+      width: east - west + 0.6, depth: front - back + 0.6, height: 9.2 });
+    // Both paintings share a footprint. Fit their projected floor axes to the
+    // entrance and rear wall, then lift wall pixels onto the relevant face.
+    function chapelPainting(key, parent, isShell) {
+      const width = isShell ? 924 : 850;
+      const left = isShell ? 55 : 32, frontY = 773;
+      const geo = new THREE.PlaneGeometry(1, 1, 68, 68);
+      const pos = geo.attributes.position, uv = geo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        const u = uv.getX(i) * width - left, v = (1 - uv.getY(i)) * 887 - frontY;
+        const across = (0.70 * u + v) / (340 * 0.70 + 86);
+        const along = (u - 340 * across) / 506;
+        const x = west + across * (east - west), z = front - along * (front - back);
+        const lift = isShell ? Math.max(0, Math.min(east + 0.16 - x, front + 0.16 - z)) : Math.max(0, west - x, back - z);
+        pos.setXYZ(i, x + lift * 0.83, 0.06 + lift * Math.sqrt(2 / 3), z + lift * 1.17);
       }
-      if (id === 'crypt-front') {
-        const face = z + d / 2 + 0.19;
-        block(parent, stone[2], x, 0.11, face + 0.25, 3.4, 0.22, 0.95);
-        block(parent, crevice, x, 1.09, face, 2.02, 1.97, 0.11);
-        mesh(parent, new THREE.CylinderGeometry(1.02, 1.02, 0.11, 24), crevice, x, 2.0, face).rotation.x = Math.PI / 2;
-        arch(parent, x, face, 2, 1.03, 0.37, 0.43);
-        for (const side of [-1, 1]) block(parent, stone[1], x + side * 1.21, 1.05, face, 0.37, 1.99, 0.43);
-        for (let i = -3; i <= 3; i++) {
-          const dx = i * 0.27;
-          const height = 1.88 + Math.sqrt(1 - dx * dx);
-          block(parent, iron, x + dx, height / 2, face + 0.07, 0.09, height, 0.09);
-        }
-        block(parent, iron, x, 1.28, face + 0.12, 1.98, 0.12, 0.1);
-      }
-      if (id.startsWith('chapel-')) {
-        const alongX = w > d;
-        for (const side of [-1, 1]) {
-          block(parent, stone[2], x + (alongX ? side * (w / 2 - 0.19) : 0), 1.64,
-            z + (alongX ? 0 : side * (d / 2 - 0.29)), alongX ? 0.42 : w + 0.43, 3.3, alongX ? d + 0.44 : 0.55);
-        }
+      geo.computeVertexNormals();
+      return mesh(parent, geo, artMaterial(key), 0, 0, 0);
+    }
+    const insideArt = chapelPainting('chapelOpen', group, false);
+    insideArt.material = insideArt.material.clone();
+    chapelPainting('chapelClosed', chapel, true);
+    const wallFace = artMaterial('graveFace'), wallCap = artMaterial('graveCap');
+    for (const wall of layout.walls.filter(w => w.id.startsWith('grave-'))) {
+      const parent = occluder(wall);
+      const across = wall.width > wall.depth;
+      const length = Math.max(wall.width, wall.depth), count = Math.ceil(length / 2.8), step = length / count;
+      for (let i = 0; i < count; i++) {
+        const offset = step * (i + 0.5) - length / 2;
+        const x = wall.x + (across ? offset : 0), z = wall.z + (across ? 0 : offset);
+        block(parent, wallFace, x, wall.height / 2, z, across ? step : wall.width, wall.height, across ? wall.depth : step);
+        block(parent, wallCap, x, wall.height, z, across ? step : wall.width + 0.12, 0.15, across ? wall.depth + 0.12 : step);
       }
     }
-    const archParts = Array.from({ length: 7 }, (_, i) => {
-      const angle = (i + 0.5) * Math.PI / 7;
-      return box({ x: 18 + Math.cos(angle) * 2.0, z: 20.5, width: 0.79, depth: 1.16, height: 0.86 }, 2.93 + Math.sin(angle) * 2.0);
-    });
-    arch(occluder({ id: 'chapel-arch' }, archParts), 18, 20.5, 3.35, 1.79, 0.43, 1.16);
-
-    // Walkable flagstones leave the nave, doorway and north stair on the same collision plane.
-    for (let x = 12.6; x < 24; x += 1.15) for (let z = 10.8; z < 20.6; z += 0.87) {
-      if (random() < 0.18) continue;
-      const tile = block(detail, stone[Math.floor(random() * stone.length)], x + (random() - 0.5) * 0.18, 0.005, z, 1.05, 0.048, 0.79);
-      tile.rotation.y = (random() - 0.5) * 0.12;
+    function paintedProp(parent, key, x, z, width, height, frontOffset) {
+      const prop = mesh(parent, new THREE.PlaneGeometry(width, height), artMaterial(key),
+        x + frontOffset, height / 2 + 0.015, z + frontOffset);
+      prop.rotation.y = Math.PI / 4;
+      prop.castShadow = false;
+      return prop;
     }
-    for (const z of [20.9, 21.28, 21.66]) block(detail, stone[0], 18, 0.045, z, 3.63, 0.11, 0.34);
-
-    function tentCloth(parent, mat, x, z, w, d, h) {
-      const roof = new THREE.BufferGeometry();
-      const vertices = [];
-      const floor = 0.45, eaves = h * 0.61;
+    // The room layer is a sibling of the outdoor map and is never drawn on it.
+    const homeLayer = new THREE.Group();
+    homeLayer.name = 'tent-interiors';
+    worldRoot.add(homeLayer);
+    const homes = root.createTentHomes(THREE, homeLayer, { artMaterial, paintedProp });
+    const panelSamples = {
+      tentAsh: [[109,78], [209,32], [271,150], [161,190]],
+      tentMoss: [[100,101], [198,42], [265,176], [158,213]],
+      tentRust: [[125,88], [207,39], [270,159], [151,221]],
+    };
+    function buildTent(tent) {
+      const parent = occluder(tent), { x, z, width, depth, height } = tent;
+      const cloth = material(0xe0e0db, artTexture(tent.art), { side: THREE.DoubleSide });
+      const samples = panelSamples[tent.art];
+      const point = (dx, y, dz) => [x + dx, y, z + dz];
+      // Map only the stitched cloth in the painting onto a draped A-frame.
+      // Each roof runs from its pegged hem on the ground to a sagging ridge.
+      function sheet(columns, rows, vertex) {
+        const geometry = new THREE.PlaneGeometry(1, 1, columns, rows);
+        const pos = geometry.attributes.position, uv = geometry.attributes.uv;
+        for (let i = 0; i < pos.count; i++) {
+          const u = uv.getX(i), v = 1 - uv.getY(i);
+          pos.setXYZ(i, ...vertex(u,v));
+          const topX = mix(samples[0][0], samples[1][0], u), topY = mix(samples[0][1], samples[1][1], u);
+          const hemX = mix(samples[3][0], samples[2][0], u), hemY = mix(samples[3][1], samples[2][1], u);
+          uv.setXY(i, mix(topX, hemX, v) / 300, 1 - mix(topY, hemY, v) / 260);
+        }
+        geometry.computeVertexNormals();
+        mesh(parent, geometry, cloth, 0, 0, 0);
+      }
       for (const side of [-1, 1]) {
-        const a = [x, h, z - d * 0.55], b = [x, h * 0.94, z + d * 0.55];
-        const c = [x + side * w / 2, eaves, z - d * 0.52], e = [x + side * w / 2, eaves * 0.9, z + d * 0.52];
-        vertices.push(...a, ...c, ...b, ...c, ...e, ...b);
-        const f = [c[0], floor, c[2]], g = [e[0], floor, e[2]];
-        vertices.push(...c, ...f, ...e, ...f, ...g, ...e);
-        vertices.push(...a, ...f, ...c, ...b, ...e, ...g);
-        vertices.push(...b, ...g, ...[x + side * 0.37, floor, z + d / 2]);
-        vertices.push(...a, ...[x, floor, z - d / 2], ...f);
-        beam(parent, wood, a, c, 0.038);
-        beam(parent, wood, b, e, 0.041);
-        beam(parent, iron, e, [e[0] + side * 0.95, 0.04, e[2] + 0.45], 0.021);
-        beam(parent, iron, c, [c[0] + side * 0.85, 0.04, c[2] - 0.38], 0.021);
+        sheet(14, 8, (u,v) => {
+          const fold = Math.sin(Math.PI * v) * (0.07 * Math.cos(6 * Math.PI * u) - 0.12);
+          const ridge = height - 0.29 * Math.sin(Math.PI * u);
+          return point(side * (v * width / 2 + fold), ridge * (1 - v), depth * (0.5 - u));
+        });
+        for (const end of [-1, 1]) {
+          sheet(6, 8, (u,v) => point(side * width / 2 * u * v, height * (1-v),
+            end * (depth / 2 + 0.07 * Math.sin(Math.PI * u) * v)));
+          const foot = point(side * width / 2, 0.035, end * depth / 2);
+          const peg = point(side * (width / 2 + 0.28), 0.04, end * (depth / 2 + 0.22));
+          beam(parent, darkWood, foot, peg, 0.035, cylinder);
+          beam(parent, wood, peg, [peg[0] + side * 0.045, 0.3, peg[2]], 0.056, cylinder);
+        }
       }
-      roof.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-      const texcoords = [];
-      for (let i = 0; i < vertices.length; i += 3) texcoords.push((vertices[i] - x + vertices[i + 2] - z) / w, (vertices[i + 1] + vertices[i + 2] - z) / d);
-      roof.setAttribute('uv', new THREE.Float32BufferAttribute(texcoords, 2));
-      roof.computeVertexNormals();
-      mesh(parent, roof, mat, 0, 0, 0);
-      block(parent, darkWood, x, 0.2, z, w, 0.35, d);
-      block(parent, crevice, x, h * 0.33, z + d * 0.45, w * 0.68, h * 0.64, 0.22);
-      beam(parent, wood, [x, 0, z + d * 0.55], [x, h + 0.23, z + d * 0.55], 0.075);
-      beam(parent, wood, [x, h + 0.18, z - d * 0.57], [x, h - 0.05, z + d * 0.65], 0.075);
+      for (const end of [-1, 1]) {
+        const face = end * (depth / 2 + 0.045);
+        beam(parent, darkWood, point(0, end > 0 ? height * 0.78 : 0, face),
+          point(0, height + 0.18, face), 0.063, cylinder);
+        for (const side of [-1,1]) beam(parent, wood, point(side * width / 2, 0.035, face),
+          point(0, height + 0.08, face), 0.038, cylinder);
+      }
+      const flap = material(0xa9a29a, artTexture(tent.art), { side: THREE.DoubleSide });
+      const drape = new THREE.PlaneGeometry(1, 1, 8, 8);
+      const vertices = drape.attributes.position, texcoords = drape.attributes.uv;
+      for (let i = 0; i < vertices.count; i++) {
+        const u = texcoords.getX(i), v = texcoords.getY(i);
+        vertices.setXYZ(i, x + (u - 0.5) * (1.7 - 1.15 * v), v * height * 0.66,
+          z + depth / 2 + 0.11 + 0.04 * Math.cos(u * 4 * Math.PI) * (1 - v));
+        texcoords.setXY(i, (samples[0][0] + 34 * u + 29 * (1-v)) / 300,
+          1 - (samples[0][1] + 19 + 49 * (1-v)) / 260);
+      }
+      drape.computeVertexNormals();
+      mesh(parent, drape, flap, 0, 0, 0);
+      block(parent, darkWood, x, 0.045, z + depth / 2 + 0.16, 1.55, 0.09, 0.49);
+      contact(x, z, width * 1.28, depth * 1.28);
     }
     for (const tent of layout.tents) {
-      const { x, z, height, width, depth } = tent;
-      tentCloth(occluder(tent), material(tent.color, fibers, { side: THREE.DoubleSide }), x, z, width, depth, height);
-      contact(x, z, width + 1.9, depth + 1.8);
+      buildTent(tent);
     }
     for (const fence of layout.fences) {
       const { id, x, z, width: w, depth: d, height: h } = fence;
-      const parent = h > 1.8 ? occluder(fence) : detail;
+      const parent = occluder(fence);
       const across = w > d, length = across ? w : d;
       const count = Math.max(1, Math.ceil(length / 0.58));
       for (let i = 0; i < count; i++) {
@@ -479,143 +558,49 @@
       contact(x, z, w + 1.1, d + 1.1);
     }
 
-    const brokenRoof = occluder({ id: 'chapel-roof', x: 22.9, z: 15, width: 3.25, depth: 5.8, height: 1.25 }, null, 4.0);
-    for (let i = 0; i < 13; i++) {
-      const z = 12.3 + i * 0.43;
-      if (i > 8 && random() < 0.38) continue;
-      const length = mix(1.8, 3.1, random());
-      const slat = block(brokenRoof, i % 3 ? slate : darkWood, 24.25 - length / 2, 4.27 + length * 0.14, z, length, 0.13, 0.46);
-      slat.rotation.z = -0.32;
-      if (i % 4 === 0) beam(brokenRoof, wood, [24.32, 4.18, z], [24.32 - length - 0.32, 4.28 + length * 0.29, z], 0.087);
-    }
-    const cloth = material(0x56362c, fibers, { side: THREE.DoubleSide });
-    const banner = new THREE.BufferGeometry();
-    banner.setAttribute('position', new THREE.Float32BufferAttribute([
-      -0.48, 0, 0, -0.48, -1.2, 0.07, 0, -1.64, 0.09, -0.48, 0, 0, 0, -1.64, 0.09, 0.46, 0, 0,
-      0, -1.64, 0.09, 0.46, -1.28, 0.04, 0.46, 0, 0,
-    ], 3));
-    banner.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 0, 0.3, 0.5, 0, 0, 1, 0.5, 0, 1, 1, 0.5, 0, 1, 0.3, 1, 1], 2));
-    banner.computeVertexNormals();
-    const eastFacade = occluders.find(item => item.object.name === 'chapel-front-east').object;
-    beam(eastFacade, iron, [21.1, 3.7, 21.2], [22.6, 3.7, 21.2], 0.052, cylinder);
-    mesh(eastFacade, banner, cloth, 21.85, 3.68, 21.22);
-    block(eastFacade, material(0x9b784e, fibers), 21.85, 3.07, 21.36, 0.12, 0.54, 0.025);
-    block(eastFacade, material(0x9b784e, fibers), 21.85, 3.17, 21.36, 0.47, 0.09, 0.025);
-
     for (const item of layout.landmarks) {
       const { kind, x, z, width: w, depth: d } = item;
-      const parent = item.height > 2 ? occluder(item) : detail;
+      const parent = occluder(item);
       contact(x, z, w + 1.2, d + 1.15);
-      if (kind === 'crates') {
-        for (const [dx, dz, y, size] of [[-0.46, 0, 0, 0.96], [0.56, -0.18, 0, 0.99], [-0.46, -0.14, 0.93, 0.61]]) {
-          block(parent, wood, x + dx, y + size / 2, z + dz, size, size, size);
-          for (const side of [-1, 1]) block(parent, darkWood, x + dx + side * size * 0.37, y + size / 2, z + dz + size * 0.5, 0.11, size, 0.065);
-        }
-      } else if (kind === 'cart') {
-        block(parent, darkWood, x, 0.62, z, w, 0.19, d - 0.42).rotation.z = 0.12;
-        for (const side of [-1, 1]) {
-          block(parent, wood, x, 0.93, z + side * 0.89, 2.8, 0.48, 0.13).rotation.z = 0.12;
-          const wz = z + side * 1.09;
-          mesh(parent, new THREE.TorusGeometry(0.69, 0.084, 7, 14), iron, x - 0.15, 0.69, wz);
-          for (let i = 0; i < 3; i++) {
-            const spoke = block(parent, wood, x - 0.15, 0.69, wz, 1.29, 0.10, 0.13);
-            spoke.rotation.z = i * Math.PI / 3 + side * 0.18;
-          }
-        }
-      } else if (kind === 'altar' || kind === 'shrine') {
+      if (kind === 'crates' || kind === 'cart') {
+        paintedProp(parent, kind, x, z, kind === 'cart' ? 3.8 : 2.35, kind === 'cart' ? 2.55 : 2.3, 0.3);
+      } else if (kind === 'shrine') {
         block(parent, stone[2], x, 0.15, z, w, 0.3, d);
-        block(parent, kind === 'shrine' ? stone[0] : mortar, x, 0.57, z, w * 0.74, 0.69, d * 0.69);
+        block(parent, stone[0], x, 0.57, z, w * 0.74, 0.69, d * 0.69);
         block(parent, stone[1], x, 1, z, w * 0.93, 0.22, d * 0.87);
-        if (kind === 'shrine') {
-          block(parent, stone[2], x, 1.65, z - 0.34, 0.83, 1.14, 0.36);
-          block(parent, stone[1], x, 2.22, z - 0.33, 0.50, 0.50, 0.38).rotation.z = Math.PI / 4;
-          block(parent, iron, x, 1.69, z - 0.115, 0.13, 0.59, 0.1);
-          block(parent, iron, x, 1.76, z - 0.11, 0.46, 0.095, 0.11);
-        }
+        block(parent, stone[2], x, 1.65, z - 0.34, 0.83, 1.14, 0.36);
+        block(parent, stone[1], x, 2.22, z - 0.33, 0.50, 0.50, 0.38).rotation.z = Math.PI / 4;
+        block(parent, iron, x, 1.69, z - 0.115, 0.13, 0.59, 0.1);
+        block(parent, iron, x, 1.76, z - 0.11, 0.46, 0.095, 0.11);
       } else {
-        for (let i = 0; i < 11; i++) {
-          const a = i * Math.PI * 2 / 11;
-          mesh(parent, rubble, stone[i % stone.length], x + Math.cos(a) * 0.83, 0.13, z + Math.sin(a) * 0.83).scale.set(0.41, 0.31, 0.42);
-        }
-        for (const a of [0.1, 1.1, 2.1]) beam(parent, darkWood, [x - Math.cos(a) * 0.57, 0.12, z - Math.sin(a) * 0.57], [x + Math.cos(a) * 0.57, 0.32, z + Math.sin(a) * 0.57], 0.13, cylinder);
+        paintedProp(parent, 'embers', x, z, 2.25, 1.04, 0.25);
       }
     }
 
-    for (const [x, z, size] of layout.boulders) {
-      const rock = mesh(detail, boulder, stone[Math.floor(random() * stone.length)], x, size * 0.31, z);
-      rock.scale.set(size * 0.76, size * 0.69, size * 0.65);
-      rock.rotation.set(random() * 0.4, random() * 6.28, random() * 0.24);
-      contact(x, z, size * 2.15, size * 1.7);
-    }
-    for (const [x, z] of layout.graves) {
-      const tall = 0.62 + random() * 0.44;
-      const mat = stone[Math.floor(random() * stone.length)];
-      block(detail, mortar, x, 0.07, z + 0.22, 0.7, 0.12, 1.07).rotation.y = (random() - 0.5) * 0.22;
-      const headstone = block(detail, mat, x, tall / 2, z - 0.21, 0.54, tall, 0.24);
-      headstone.rotation.z = (random() - 0.5) * 0.35;
-      mesh(detail, rubble, mat, x - headstone.rotation.z * tall * 0.48, tall - 0.08, z - 0.21).scale.set(0.47, 0.35, 0.22);
-      block(detail, slate, x, tall * 0.62, z - 0.075, 0.23, 0.042, 0.025);
-      contact(x, z, 1.41, 1.65);
-    }
+    const graveArt = ['graveTall', 'graveLow', 'graveCross'];
+    layout.graves.forEach(([x, z], index) => {
+      const tall = index % 3 === 0;
+      const grave = occluder({ id: 'grave-' + index, x, z, width: 1.8, depth: 1.3, height: tall ? 2.25 : 1.36 });
+      paintedProp(grave, graveArt[index % 3], x, z, tall ? 1.7 : 1.2, tall ? 2.25 : 1.36, 0.24);
+      contact(x, z, 1.55, 1.6);
+    });
 
-    function tree(parent, x, z, h) {
-      const lean = (random() - 0.5) * h * 0.37;
-      const joints = [[x, 0, z], [x + lean * 0.55, h * 0.43, z + 0.1], [x + lean, h * 0.75, z - h * 0.07],
-        [x + lean * 1.25, h, z - h * 0.12]];
-      for (let i = 1; i < joints.length; i++) beam(parent, bark, joints[i - 1], joints[i], h * [0.074, 0.051, 0.028][i - 1]);
-      for (let i = 0; i < 5; i++) {
-        const a = i * 2.36 + random() * 0.8, c = Math.cos(a), s = Math.sin(a);
-        const start = i === 0 ? joints[2] : i < 3 ? joints[1] : [joints[2][0], h * 0.59, z];
-        const length = mix(0.23, 0.48, random()) * h;
-        const elbow = [start[0] + c * length * 0.57, start[1] + length * 0.3, start[2] + s * length * 0.62];
-        const tip = [start[0] + c * length, start[1] + length * 0.85, start[2] + s * length];
-        beam(parent, bark, start, elbow, h * 0.034);
-        beam(parent, bark, elbow, tip, h * 0.018);
-        beam(parent, darkWood, elbow, [elbow[0] - s * length * 0.42, elbow[1] + length * 0.66, elbow[2] + c * length * 0.44], h * 0.014);
-        if (i < 4) beam(parent, bark, [x, h * 0.1, z], [x + c * h * 0.21, 0.02, z + s * h * 0.21], h * 0.041);
+    const spirit = layout.spirit;
+    paintedProp(occluder({ id: 'watcher', ...spirit, width: 1.6, depth: 0.8, height: 2.75 }),
+      'spirit', spirit.x, spirit.z, 1.85, 3.05, 0);
+    for (const area of layout.areas.filter(a => a.id === 'graves' || a.id === 'camp')) {
+      const soilMat = new THREE.MeshBasicMaterial({ map: artTexture(area.id === 'camp' ? 'campSoil' : 'graveSoil'),
+        transparent: true, opacity: 0.40, depthWrite: false, toneMapped: false });
+      for (let i = 0; i < 48; i++) {
+        const x = area.x + (random() - 0.5) * area.width, z = area.z + (random() - 0.5) * area.depth;
+        const patch = mesh(group, shadow, soilMat, x, 0.009, z);
+        patch.rotation.x = -Math.PI / 2;
+        patch.rotation.z = -0.35 + random() * 0.7;
+        patch.renderOrder = -4;
+        patch.scale.set(4 + random() * 5, 3 + random() * 4, 1);
+        patch.castShadow = false;
+        if (roadDistance(x,z) > 1 && !isBlocked(x,z,0.1)) paintedProp(detail, 'sedge', x,z,1.2,0.65,0);
       }
-    }
-    const plants = makeGroup();
-    for (const [x, z, h] of layout.trees) {
-      tree(detail, x, z, h);
-      contact(x, z, h * 0.73, h * 0.69);
-    }
-    for (let i = 0; i < 59; i++) {
-      const side = i % 4, spread = random();
-      const x = side < 2 ? (side ? bounds.maxX + 2.9 : bounds.minX - 2.9) + (random() - 0.5) * 0.55 : mix(1, 77, spread);
-      const z = side < 2 ? mix(3, 65, spread) : (side === 2 ? bounds.minZ - 2.9 : bounds.maxZ + 2.9) + (random() - 0.5) * 0.55;
-      // The peripheral rocks sit outside the player boundary and close off the distant silhouette.
-      const scale = mix(0.8, 2.3, random());
-      const rock = mesh(detail, boulder, stone[i % stone.length], x, scale * 0.26, z);
-      rock.scale.set(scale * 1.5, scale, scale * 1.4);
-      rock.rotation.y = random() * 6.3;
-      if (i % 3 === 0) tree(detail, x, z, mix(3.0, 6.1, random()));
-    }
-    const grassMat = [material(0x5f6141), material(0x6d6746), material(0x3b4638)];
-    const grass = new THREE.BufferGeometry();
-    const blades = [0, 0, 0, 0.085, 0, 0.044, 0.19, 0.59, 0.08, -0.07, 0, -0.03, 0, 0, 0, -0.13, 0.39, 0.1,
-      0, 0, 0, 0.036, 0, -0.07, 0.025, 0.48, -0.18];
-    const twoSided = [...blades];
-    for (let i = 0; i < blades.length; i += 9) twoSided.push(...blades.slice(i + 6, i + 9), ...blades.slice(i + 3, i + 6), ...blades.slice(i, i + 3));
-    grass.setAttribute('position', new THREE.Float32BufferAttribute(twoSided, 3));
-    grass.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: twoSided.length / 3 }, (_, i) => [i % 2, i % 3 === 2 ? 1 : 0]).flat(), 2));
-    grass.computeVertexNormals();
-    for (let i = 0; i < 4550; i++) {
-      const x = random() * 78, z = random() * 67;
-      const distance = roadDistance(x, z);
-      if (isBlocked(x, z, 0.16) || (x > 12 && x < 24 && z > 10 && z < 21)) continue;
-      if (distance < -0.55) {
-        if (random() < 0.16) {
-          const chip = mesh(plants, rubble, stone[i % stone.length], x, 0.025, z);
-          chip.scale.set(mix(0.04, 0.23, random()), 0.035, mix(0.06, 0.18, random()));
-        }
-        continue;
-      }
-      if (random() > 0.17 + 0.43 * Math.sin(x * 0.34 + z * 0.4) ** 2 && distance > 1.6) continue;
-      const clump = mesh(plants, grass, grassMat[i % grassMat.length], x, 0, z);
-      clump.scale.setScalar(mix(0.48, 1.23, random()));
-      clump.rotation.y = random() * 6.3;
-      if (i % 11 === 0) mesh(plants, rubble, moss, x, 0.045, z).scale.set(0.29, 0.13, 0.25);
     }
 
     const fireGeometry = new THREE.ConeGeometry(0.29, 1, 7);
@@ -636,20 +621,20 @@
     }
     function addFire(x, z, y, large) {
       const radius = large ? 5.4 : 3.3;
-      const patch = mesh(group, shadow, new THREE.MeshBasicMaterial({ color: paint(0xf38b43), opacity: large ? 0.52 : 0.34,
+      const patch = mesh(group, shadow, new THREE.MeshBasicMaterial({ color: paint(0xeaa059), opacity: large ? 0.21 : 0.15,
         map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), x, 0.075, z);
       patch.rotation.x = -Math.PI / 2;
       patch.scale.set(radius, radius, 1);
       patch.castShadow = false;
       patch.renderOrder = 3;
-      const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: paint(0xffa34c), opacity: large ? 0.46 : 0.31,
+      const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: paint(0xf4ab67), opacity: large ? 0.34 : 0.22,
         depthWrite: false, blending: THREE.AdditiveBlending }));
       aura.position.set(x, y + 0.38, z);
       aura.scale.setScalar(large ? 3.2 : 2.05);
       group.add(aura);
       const count = large ? 7 : 3;
       for (let i = 0; i < count; i++) {
-        const size = large ? mix(0.5, 1.24, random()) : mix(0.31, 0.62, random());
+        const size = large ? mix(0.16, 0.49, random()) : mix(0.31, 0.62, random());
         const px = x + (random() - 0.5) * (large ? 0.89 : 0.25), pz = z + (random() - 0.5) * (large ? 0.86 : 0.25);
         const fire = mesh(group, fireGeometry, i % 3 === 0 ? ember : orange, px, y, pz);
         fire.castShadow = false;
@@ -666,18 +651,24 @@
       return { spark, phase: random(), drift: (random() - 0.5) * 1.4, scale: 0.05 + random() * 0.17 };
     });
     for (const [x, z, y] of layout.lights) {
-      beam(detail, darkWood, [x, 0, z], [x + 0.06, y, z], 0.089, cylinder);
-      mesh(detail, new THREE.CylinderGeometry(0.25, 0.12, 0.2, 7), iron, x + 0.045, y, z);
+      const torch = occluder({ id: 'torch-' + x + '-' + z });
+      if (x >= 50) {
+        paintedProp(torch, 'witchLamp', x, z, 0.94, y + 1.1, 0);
+        lights.push({ x, z, y, cold: true });
+        continue;
+      }
+      beam(torch, darkWood, [x, 0, z], [x + 0.06, y, z], 0.089, cylinder);
+      mesh(torch, new THREE.CylinderGeometry(0.25, 0.12, 0.2, 7), iron, x + 0.045, y, z);
       addFire(x + 0.045, z, y + 0.065, false);
     }
     const pointLights = Array.from({ length: 3 }, () => {
-      const light = new THREE.PointLight(0xffa35a, 0, 8, 2);
+      const light = new THREE.PointLight(0xffb476, 0, 8, 2);
       group.add(light);
       return light;
     });
     const baked = root.Bake;
-    for (const batch of [detail, plants, contacts, waterDetails, ...occluders.map(item => item.object)]) baked?.bakeGroup(batch);
-    for (const batch of [plants, contacts, waterDetails]) for (const item of batch.children) item.castShadow = false;
+    for (const batch of [detail, contacts, waterDetails, ...occluders.map(item => item.object)]) baked?.bakeGroup(batch);
+    for (const batch of [contacts, waterDetails]) for (const item of batch.children) item.castShadow = false;
     for (const item of contacts.children) item.renderOrder = 1;
     for (const item of occluders) {
       item.meshes = item.object.children.filter(child => child.isMesh);
@@ -688,14 +679,55 @@
       }
       item.materials = [...materials.values()];
     }
+    // Painted silhouettes need matching alpha masks in the directional shadow pass.
+    group.traverse(object => {
+      if (object.isMesh && object.material.alphaTest > 0 && object.material.map) {
+        object.customDepthMaterial = new THREE.MeshDepthMaterial({
+          depthPacking: THREE.RGBADepthPacking, map: object.material.map, alphaTest: object.material.alphaTest,
+        });
+      }
+    });
     group.updateMatrixWorld(true);
 
+    const chapelCover = occluders.find(item => item.object === chapel);
+    for (const item of occluders) {
+      const visual = new THREE.Box3().setFromObject(item.object);
+      item.bounds = [...visual.min.toArray(), ...visual.max.toArray()];
+      item.shadowOpacity = { value: 1 };
+      for (const mesh of item.meshes) {
+        const depth = mesh.customDepthMaterial ?? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+        // Screen-door transparency in the shadow map lets soft shadows follow
+        // the cover instead of snapping off at the first frame of its fade.
+        depth.onBeforeCompile = shader => {
+          shader.uniforms.coverOpacity = item.shadowOpacity;
+          shader.fragmentShader = 'uniform float coverOpacity;\n' + shader.fragmentShader
+            .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n' +
+              'if (fract(dot(floor(gl_FragCoord.xy), vec2(0.7548777, 0.5698403))) > coverOpacity) discard;');
+        };
+        mesh.customDepthMaterial = depth;
+      }
+    }
     const direction = new THREE.Vector3(), eye = new THREE.Vector3(), target = new THREE.Vector3(), origin = new THREE.Vector3();
     const ray = new THREE.Raycaster();
     const samples = [0.23, 0.53, 0.81].map(relativeHeight => ({ relativeHeight, from: [0, 0, 0], to: [0, 0, 0], direction: new THREE.Vector3(), length: 0 }));
     const hits = [];
     const nearestLights = [...lights];
     function update(dt, camera, x, z, heroHeight = 2.35, seconds = 0) {
+      const inside = x > west && x < east && z > back && z <= front;
+      group.visible = !activeTent;
+      homeLayer.visible = !!activeTent;
+      homes.update(dt, activeTent, x, z);
+      if (camera.isOrthographicCamera) {
+        const campView = Math.max(0, 1 - Math.hypot(x - 62, z - 50) / 22);
+        const graveView = Math.max(0, 1 - Math.hypot(x - 45, z - 22) / 15);
+        const targetZoom = activeTent ? 1.18 : 1 + 0.26 * Math.max(campView, graveView);
+        const zoom = THREE.MathUtils.lerp(camera.zoom, targetZoom, 1 - Math.exp(-5 * dt));
+        if (Math.abs(targetZoom - camera.zoom) > 0.0001) {
+          camera.zoom = Math.abs(targetZoom - zoom) < 0.001 ? targetZoom : zoom;
+          camera.updateProjectionMatrix();
+        }
+      }
+      if (activeTent) return;
       camera.getWorldPosition(eye);
       camera.getWorldDirection(direction);
       for (const sample of samples) {
@@ -718,21 +750,30 @@
         spark.scale.setScalar(scale);
       }
       for (const item of occluders) {
-        const occluded = samples.some(sample => {
-          if (!item.parts.some(bounds => intersectsSegment(bounds, sample.from, sample.to))) return false;
+        const occupied = item.object === chapel && inside;
+        const occluded = occupied || samples.some(sample => {
+          if (!intersectsSegment(item.bounds, sample.from, sample.to)) return false;
           ray.set(origin.fromArray(sample.from), sample.direction);
           ray.far = Math.max(0, sample.length - 0.035);
           hits.length = 0;
           ray.intersectObjects(item.meshes, false, hits);
-          return hits.length > 0;
+          return hits.some(coversPixel);
         });
         const opacity = root.AdventureOcclusion.nextOpacity(item.opacity, occluded, dt);
         if (opacity === item.opacity) continue;
         item.opacity = opacity;
+        for (const mesh of item.meshes) mesh.renderOrder = occupied && opacity < 1 ? 3 : 0;
         root.AdventureOcclusion.applyOpacity(item.meshes, item.materials, opacity);
+        item.shadowOpacity.value = opacity;
+        for (const mesh of item.meshes) mesh.castShadow = true;
       }
+      const shellOpacity = chapelCover.opacity;
+      insideArt.visible = shellOpacity < 1;
+      insideArt.material.opacity = Math.min(1, (1 - shellOpacity) / 0.72);
+      insideArt.material.transparent = insideArt.material.opacity < 0.995;
+      insideArt.castShadow = false;
       for (const f of flames) {
-        const pulse = 0.82 + 0.21 * Math.sin(f.phase + seconds * 13) + 0.12 * Math.cos(f.phase * 3 + seconds * 21);
+        const pulse = 0.85 + 0.14 * Math.sin(f.phase + seconds * 9) + 0.06 * Math.cos(f.phase * 3 + seconds * 15);
         f.mesh.scale.set(f.size * 0.77, f.size * pulse, f.size * 0.77);
         f.mesh.position.y = f.y + f.size * pulse * 0.34;
         f.mesh.rotation.z = 0.17 * Math.sin(f.phase + seconds * 7.7);
@@ -745,14 +786,15 @@
       nearestLights.sort((a, b) => a.distance - b.distance);
       pointLights.forEach((light, i) => {
         const source = nearestLights[i];
+        light.color.setHex(source.cold ? 0x58d9d2 : 0xffb476);
         light.position.set(source.x, source.y, source.z);
         light.distance = source.large ? 10 : 6.5;
-        light.intensity = (source.large ? 2.9 : 1.35) * (0.91 + 0.09 * Math.sin(seconds * 12 + i * 3));
+        light.intensity = (source.large ? 1.12 : 0.66) * (0.96 + 0.04 * Math.sin(seconds * 7 + source.x + source.z));
       });
     }
 
-    return { group, update };
+    return { group: worldRoot, update, homes };
   }
 
-  root.AshCrossing = { layout, colliders, isBlocked, move, findPath, canWalkSegment, areaAt, create };
+  root.AshCrossing = { layout, setTent, tentDoor, get activeTent() { return activeTent; }, colliders, isBlocked, move, findPath, canWalkSegment, areaAt, create };
 })(globalThis);

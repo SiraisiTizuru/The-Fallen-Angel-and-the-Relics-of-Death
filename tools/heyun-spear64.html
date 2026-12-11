@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>鹤允 · 64 向枪系动作</title>
+  <link rel="stylesheet" href="../styles/tools/heyun-sideview.css">
+  <link rel="stylesheet" href="../styles/tools/heyun-spear64.css">
+  <script defer src="../assets/art/ch/topdown/heyun/spear64/manifest.js"></script>
+  <script defer src="../src/tools/heyun-spear64.js"></script>
+</head>
+<body>
+  <main>
+    <header class="heading">
+      <div>
+        <p class="series">坠天使与死亡圣物</p>
+        <h1>鹤允 <span>枪系动作练习</span></h1>
+      </div>
+      <p class="format">64 向 <span>24 FPS</span></p>
+    </header>
+    <div class="layout">
+      <section class="viewer" aria-label="枪系动作预览">
+        <header class="clip-info">
+          <div>
+            <h2 id="action-name">架枪</h2>
+            <p id="action-description">把鼠标移向地面，选择出枪方向。</p>
+          </div>
+          <output id="bearing" for="direction"></output>
+        </header>
+        <div class="arena">
+          <canvas id="spear-arena" width="720" height="412" aria-label="64 向练习场"></canvas>
+        </div>
+        <p id="error" role="alert" hidden></p>
+        <div class="controls">
+          <button type="button" id="toggle">播放</button>
+          <button type="button" id="previous" aria-label="上一帧">−1</button>
+          <button type="button" id="next" aria-label="下一帧">+1</button>
+          <div class="timeline">
+            <input id="frame" type="range" min="0" value="0" aria-label="动画帧">
+            <div class="hits" id="hits"></div>
+          </div>
+          <output id="counter" for="frame"></output>
+          <label class="repeat"><input type="checkbox" id="repeat"> 循环</label>
+        </div>
+      </section>
+      <aside class="panel">
+        <section aria-labelledby="key-title">
+          <h2 id="key-title">攻击键位</h2>
+          <div id="keys" class="keys" role="group" aria-label="攻击键位"></div>
+        </section>
+        <section class="direction-controls" aria-labelledby="direction-title">
+          <h2 id="direction-title">面向</h2>
+          <input id="direction" type="range" min="0" max="63" value="16" aria-label="选择方向">
+          <p>鼠标指向地面。<kbd>←</kbd> <kbd>→</kbd> 微调一格，<kbd>↑</kbd> <kbd>↓</kbd> 转八格。</p>
+        </section>
+        <div class="downloads">
+          <a id="atlas-link" download>当前方向图集</a>
+          <a href="../assets/art/ch/topdown/heyun/spear64/manifest.json" download>帧数据</a>
+        </div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

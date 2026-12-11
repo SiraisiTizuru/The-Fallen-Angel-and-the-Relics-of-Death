@@ -1,24 +1,22 @@
 'use strict';
 
 function createAdventureInput({
-  canvas, joystick, hero, heroMesh, heroHeight, map, mapWidth, mapHeight,
+  canvas, hero, heroMesh, heroHeight, map, mapWidth, mapHeight,
   getCamera, isPerspective, cameraSettings, clickEnemy,
 }) {
-  const movementCodes = new Set(['keyw', 'keya', 'keys', 'keyd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright']);
-  const movementKeys = new Set();
-  function getMovementKey(e) {
-    const key = (e.code || e.key || '').toLowerCase();
-    const code = key.length === 1 ? 'key' + key : key;
-    return movementCodes.has(code) ? code : null;
+  let forwardHeld = false;
+  function isForwardKey(e) {
+    return e.code ? e.code === 'KeyW' : e.key?.toLowerCase() === 'w';
   }
   addEventListener('keydown', e => {
-    const key = getMovementKey(e);
-    if (!key || e.ctrlKey || e.altKey || e.metaKey ||
+    if (!isForwardKey(e) || e.ctrlKey || e.altKey || e.metaKey ||
         e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
-    movementKeys.add(key);
+    forwardHeld = true;
     e.preventDefault();
   });
-  addEventListener('keyup', e => movementKeys.delete(getMovementKey(e)));
+  addEventListener('keyup', e => {
+    if (isForwardKey(e)) forwardHeld = false;
+  });
   const mouseFacing = { active: false, x: 0, y: 0 };
   const heroScreenPosition = new THREE.Vector3();
   const mouseAim = new THREE.Vector2();
@@ -38,7 +36,7 @@ function createAdventureInput({
   });
   addEventListener('blur', () => {
     mouseFacing.active = false;
-    movementKeys.clear();
+    forwardHeld = false;
     stopClickWalk();
   });
   function readMouseAim(camera) {
@@ -61,6 +59,48 @@ function createAdventureInput({
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const groundPointer = new THREE.Vector2();
   const groundHit = new THREE.Vector3();
+  const touchMove = new THREE.Vector2();
+  const joystick = document.getElementById('adventure-move');
+  let joystickPointer = null;
+  let joystickBounds;
+
+  if (joystick) {
+    const thumb = joystick.firstElementChild;
+    function moveJoystick(event) {
+      if (event.pointerId !== joystickPointer) return;
+      const dx = event.clientX - joystickBounds.x;
+      const dy = event.clientY - joystickBounds.y;
+      const distance = Math.hypot(dx, dy);
+      const magnitude = Math.min(1, distance / joystickBounds.radius);
+      const scale = distance ? magnitude / distance : 0;
+      const x = dx * scale, y = dy * scale;
+      thumb.style.transform = `translate(${x * joystickBounds.radius}px, ${y * joystickBounds.radius}px)`;
+      touchMove.set(x, y).multiplyScalar(magnitude > 0.14 ? (magnitude - 0.14) / (0.86 * magnitude) : 0);
+    }
+    function releaseJoystick(event) {
+      if (event?.pointerId !== undefined && event.pointerId !== joystickPointer) return;
+      const previous = joystickPointer;
+      joystickPointer = null;
+      touchMove.set(0, 0);
+      thumb.style.transform = '';
+      if (previous !== null && joystick.hasPointerCapture(previous)) joystick.releasePointerCapture(previous);
+    }
+    joystick.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'mouse' || joystickPointer !== null) return;
+      const rect = joystick.getBoundingClientRect();
+      joystickBounds = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, radius: rect.width * 0.32 };
+      joystickPointer = event.pointerId;
+      joystick.setPointerCapture(joystickPointer);
+      moveJoystick(event);
+    });
+    joystick.addEventListener('pointermove', moveJoystick);
+    joystick.addEventListener('pointerup', releaseJoystick);
+    joystick.addEventListener('pointercancel', releaseJoystick);
+    joystick.addEventListener('lostpointercapture', releaseJoystick);
+    addEventListener('blur', releaseJoystick);
+    addEventListener('resize', releaseJoystick);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) releaseJoystick(); });
+  }
 
   function clearClickPath() {
     if (clickWalk.path.length) hero.vx = hero.vy = 0;
@@ -111,17 +151,18 @@ function createAdventureInput({
   }
 
   canvas.addEventListener('pointerdown', e => {
-    if (e.button === 0 && clickEnemy(e)) return;
-    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary || clickEnemy(e)) return;
+    const mouse = e.pointerType === 'mouse';
+    if (!mouse && isPerspective()) return;
     const target = pointAt(e.clientX, e.clientY);
     if (!target) {
       stopClickWalk();
       return;
     }
-    groundPress = {
+    groundPress = mouse ? {
       id: e.pointerId, x: e.clientX, y: e.clientY, pending: null,
       nextUpdate: performance.now() + dragUpdateInterval,
-    };
+    } : null;
     walkTo(target, true);
   });
   canvas.addEventListener('pointermove', e => {
@@ -138,21 +179,6 @@ function createAdventureInput({
   addEventListener('pointercancel', e => {
     if (e.pointerId === groundPress?.id) stopClickWalk();
   });
-
-  const jo = { x: 0, y: 0, on: false, id: null };
-  const isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
-  if (isTouch) joystick.style.display = 'block';
-  function joyMove(t) {
-    const r = joystick.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    let dx = t.clientX - cx, dy = t.clientY - cy; const L2 = Math.hypot(dx, dy) || 1, m = Math.min(L2, 44);
-    dx = dx / L2 * m; dy = dy / L2 * m; jo.x = dx / 44; jo.y = dy / 44;
-    joystick.querySelector('.k').style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-  }
-  joystick.addEventListener('touchstart', e => { jo.on = true; jo.id = e.changedTouches[0].identifier; joyMove(e.changedTouches[0]); e.preventDefault(); }, { passive: false });
-  joystick.addEventListener('touchmove', e => { if (!jo.on) return; const t = [...e.changedTouches].find(x => x.identifier === jo.id); if (t) { joyMove(t); e.preventDefault(); } }, { passive: false });
-  function stopJoystick() { jo.on = false; jo.x = jo.y = 0; joystick.querySelector('.k').style.transform = ''; }
-  joystick.addEventListener('touchend', stopJoystick);
-  joystick.addEventListener('touchcancel', stopJoystick);
 
   // 透视视角下，鼠标右键或触屏拖动可以调整镜头。
   let drag = null, lx = 0, ly = 0;
@@ -173,7 +199,8 @@ function createAdventureInput({
   });
 
   return {
-    movementKeys, mouseFacing, mouseAim, readMouseAim, joystickState: jo, isTouch,
+    get forwardHeld() { return forwardHeld; },
+    touchMove, mouseFacing, mouseAim, readMouseAim,
     clickWalk, pointAt, walkTo, clearClickPath, stopClickWalk, updateClickDrag,
   };
 }

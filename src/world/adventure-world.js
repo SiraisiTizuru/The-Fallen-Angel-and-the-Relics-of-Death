@@ -18,6 +18,7 @@ const BUILDINGS = TileWorld.buildings;
 const EMPTY_MAP = TileWorld.empty;
 const ASH_MAP = document.body.dataset.map === 'ash-crossing' ? (window.activeAshDungeon ?? window.AshCrossing) : null;
 const dungeon = !!ASH_MAP?.layout.floor;
+if (dungeon) document.body.dataset.lighting = 'dungeon';
 const returningFromDungeon = ASH_MAP?.layout.id === 'ash-crossing' &&
   new URLSearchParams(location.search).get('from') === 'dungeon';
 const spawn = returningFromDungeon
@@ -27,16 +28,16 @@ const spawn = returningFromDungeon
 const cv = document.getElementById('cv'), hudLog = document.getElementById('log'), perf = document.getElementById('perf');
 window.onerror = function(m, u, l, c){ try{ document.getElementById('log').textContent='❌ '+m+' @'+(l||'')+':'+(c||''); }catch(e){} };
 addEventListener('unhandledrejection', e=>{ try{ document.getElementById('log').textContent='❌ '+e.reason; }catch(_){} });
-/* ★ 画质档：APK 内是 file:// → 资源本地、零流量 → 直接顶级画质；网页版保守 */
-const ULTRA = (location.protocol === 'file:') || /android_asset/i.test(location.href);
+const touchDisplay = matchMedia('(pointer: coarse)').matches;
+const ULTRA = !touchDisplay && location.protocol === 'file:';
 window.__ULTRA = ULTRA;
 const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: EMPTY_MAP && !ASH_MAP, preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, ULTRA ? 2.0 : 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, touchDisplay ? 1.25 : ULTRA ? 2 : 1.5));
 renderer.shadowMap.enabled = ULTRA || !!ASH_MAP;
 renderer.shadowMap.type = ULTRA ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
 if (THREE.ACESFilmicToneMapping) renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = ASH_MAP ? 1.12 : EMPTY_MAP ? 1.3 : 1.05;
+renderer.toneMappingExposure = dungeon ? 1.12 : ASH_MAP ? 0.89 : EMPTY_MAP ? 1.3 : 1.05;
 
 const scene = new THREE.Scene();   // 不用距离雾（正交下会整片变黑）
 
@@ -48,7 +49,7 @@ if (window.__LPOOL) window.__LPOOL.attach(scene);
 const cubeRT = new THREE.WebGLCubeRenderTarget(128);
 const cubeCam = new THREE.CubeCamera(0.5, 400, cubeRT);
 cubeCam.position.set(36, 3.0, 34); scene.add(cubeCam);
-scene.background = new THREE.Color(dungeon ? 0x000000 : ASH_MAP ? 0x171d1b : EMPTY_MAP ? 0xc8e3f2 : 0x05070f);
+scene.background = new THREE.Color(dungeon ? 0x111419 : ASH_MAP ? 0x1e2625 : EMPTY_MAP ? 0xc8e3f2 : 0x05070f);
 // 注意：正交相机在 ~260 单位外，距离雾会把整个场景吃掉 → 不用距离雾
 
 /* ---------------- 相机（正交 · 45° 锁死 · 像素级对齐 2D iso） ---------------- */
@@ -674,29 +675,57 @@ scene.add(sun); scene.add(sun.target);
 const fill = new THREE.DirectionalLight(0x6a7ab0, 0.22);
 fill.position.set(30, 40, 30); scene.add(fill);
 if (dungeon) {
-  scene.remove(hemi, sun, sun.target, fill);
+  // 微弱的冷色环境光保留墙面和地面的层次，主要照明仍来自角色附近。
+  scene.remove(sun, sun.target, fill);
+  hemi.color.setHex(0xa6b3c5);
+  hemi.groundColor.setHex(0x3d3a39);
+  hemi.intensity = 0.32;
 } else if (ASH_MAP) {
-  hemi.color.setHex(0xadbbb7);
-  hemi.groundColor.setHex(0x594b40);
-  hemi.intensity = 1.13;
-  sun.color.setHex(0xd0d9d6);
-  sun.intensity = 1.42;
+  hemi.color.setHex(0x99afbf);
+  hemi.groundColor.setHex(0x42404a);
+  hemi.intensity = 0.83;
+  sun.color.setHex(0xb7c9d8);
+  sun.intensity = 0.72;
   sun.position.set(4, 45, 14);
   sun.target.position.set(40, 0, 33);
-  if (matchMedia('(max-width: 620px)').matches) sun.shadow.mapSize.set(1024, 1024);
-  fill.intensity = 0.27;
+  if (touchDisplay || matchMedia('(max-width: 620px)').matches) sun.shadow.mapSize.set(1024, 1024);
+  fill.color.setHex(0x95a5b9);
+  fill.intensity = 0.29;
 }
 
 /* ---------------- 角色（鹤允 64 向，旧地图 8 向） ---------------- */
 const DIRS = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'];
 const CH_ANG = { S: 0, SE: 45, E: 90, NE: 135, N: 180, NW: 225, W: 270, SW: 315 };
 const CH_BASE = EMPTY_MAP ? HEYUN_SPRITE_ROOT : 'assets/art/ch/';
-const WALK_FRAMES = 4;
 const CH = {};
 const CH_WALK = {};
 const HEYUN_DIRECTIONS = 64;
 const HEYUN_DIRECTIONS_PER_PAGE = 8;
 const heyunAtlasPages = [];
+const daggerAtlasPages = new Map();
+function loadDaggerPage(form, page) {
+  const name = HeyunDaggerForms[form].group + '-' + page;
+  if (daggerAtlasPages.has(name)) return daggerAtlasPages.get(name);
+  if (daggerAtlasPages.size >= 8) {
+    const oldest = daggerAtlasPages.keys().next().value;
+    daggerAtlasPages.get(oldest).dispose();
+    daggerAtlasPages.delete(oldest);
+  }
+  const texture = new THREE.Texture();
+  texture.encoding = THREE.sRGBEncoding;
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  daggerAtlasPages.set(name, texture);
+  const onError = () => console.warn('无法读取鹤允短匕首图集', name);
+  loadHeyunCombatImage(name, url => {
+    new THREE.ImageLoader().load(url, image => {
+      if (daggerAtlasPages.get(name) !== texture) return;
+      texture.image = image;
+      texture.needsUpdate = true;
+    }, undefined, onError);
+  }, onError);
+  return texture;
+}
 function loadHeroTexture(file) {
   if (EMPTY_MAP) return loadHeyunSprite(file, L);
   const texture = L.load(CH_BASE + file + '.png');
@@ -706,7 +735,7 @@ function loadHeroTexture(file) {
 for (const dir of DIRS) {
   CH[dir] = loadHeroTexture((EMPTY_MAP ? 'idle/' : '') + 'dir_' + dir);
   if (EMPTY_MAP) {
-    CH_WALK[dir] = Array.from({ length: WALK_FRAMES }, (_, i) => loadHeroTexture('walk/dir_' + dir + '_0' + (i + 1)));
+    CH_WALK[dir] = Array.from({ length: HEYUN_WALK_FRAMES }, (_, i) => loadHeroTexture('walk/dir_' + dir + '_0' + (i + 1)));
   }
 }
 function dirFromAngle(a) { a = ((a % 360) + 360) % 360; let best = 'S', bd = 999; for (const d of DIRS) { const k = Math.abs(((CH_ANG[d] - a + 540) % 360) - 180); if (k < bd) { bd = k; best = d; } } return best; }
@@ -759,7 +788,13 @@ let walkPhase = 0;
 window.__hero = hero;
 /* ★ 角色改为「吃光的公告板」：采样烘焙 GI + 方向光 + 边缘光 → 与场景交互 */
 CH.S.anisotropy = 8; CH.S.minFilter = THREE.LinearMipmapLinearFilter;
-const heroUni = { uMap:{value:CH.S}, uFrame:{value:new THREE.Vector4(0, 0, 1, 1)}, uGI:{value:GI_TEX}, uGIk:{value:0.55}, uRimK:{value:0.28}, uAmbK:{value:EMPTY_MAP ? 0.12 : 0.06} };
+const heroUni = {
+  uSceneTint: { value: new THREE.Vector3(...(ASH_MAP && !dungeon ? [0.74, 0.79, 0.85] : [1, 1, 1])) },
+  uMap: { value: CH.S }, uFrame: { value: new THREE.Vector4(0, 0, 1, 1) },
+  uGI: { value: GI_TEX }, uGIk: { value: 0.55 },
+  uRimK: { value: dungeon ? 0.22 : ASH_MAP ? 0.18 : 0.28 },
+  uAmbK: { value: dungeon ? 0.18 : ASH_MAP ? 0.15 : EMPTY_MAP ? 0.12 : 0.06 },
+};
 const HERO_H = 118 / UNIT_PX, HERO_W = HERO_H * (EMPTY_MAP ? 186 / 300 : 0.56);
 const heroMat = new THREE.ShaderMaterial({
   transparent:true, depthWrite:true, uniforms: heroUni,
@@ -770,6 +805,7 @@ const heroMat = new THREE.ShaderMaterial({
     uniform sampler2D uMap,uGI;
     uniform vec4 uFrame;
     uniform float uGIk,uRimK,uAmbK;
+    uniform vec3 uSceneTint;
     varying vec2 vUv; varying vec3 vWP;
     float lumOf(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }
     void main(){
@@ -782,7 +818,7 @@ const heroMat = new THREE.ShaderMaterial({
       col *= (1.0 + uAmbK);
       float aEdge = length(vec2(dFdx(t.a), dFdy(t.a)));
       col += vec3(1.00,0.99,0.97) * uRimK * clamp(aEdge*1.6,0.0,1.0) * pow(max(1.0-tl,0.0),0.9);
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), t.a);
+      gl_FragColor = vec4(clamp(col * uSceneTint, 0.0, 1.0), t.a);
     }`
 });
 const heroGeo = new THREE.PlaneGeometry(HERO_W, HERO_H); heroGeo.translate(0, HERO_H/2, 0);  // 原点=脚底
@@ -830,15 +866,16 @@ function addContact(x,z,r,op){ const m=new THREE.Mesh(new THREE.PlaneGeometry(r,
 
 
 let adventureCombat;
-const {
-  movementKeys, mouseFacing, mouseAim, readMouseAim, joystickState: jo, isTouch,
-  clickWalk, pointAt, walkTo, clearClickPath, stopClickWalk, updateClickDrag,
-} = createAdventureInput({
-  canvas: cv, joystick: document.getElementById('joy'),
+const adventureInput = createAdventureInput({
+  canvas: cv,
   hero, heroMesh, heroHeight: HERO_H, map: ASH_MAP, mapWidth: MW, mapHeight: MH,
   getCamera: CAM, isPerspective: () => CAM_MODE === 'persp', cameraSettings: camPS,
   clickEnemy: event => adventureCombat?.clickEnemy(event),
 });
+const {
+  mouseFacing, mouseAim, readMouseAim, clickWalk, pointAt, walkTo,
+  clearClickPath, stopClickWalk, updateClickDrag,
+} = adventureInput;
 const mouseCameraDirection = new THREE.Vector3();
 const clickDestination = new THREE.Mesh(
   new THREE.RingGeometry(0.29, 0.37, 32),
@@ -850,7 +887,9 @@ scene.add(clickDestination);
 
 function tryMove(nx, ny) {
   if (ASH_MAP) {
-    const position = ASH_MAP.move(hero.x, hero.y, nx - hero.x, ny - hero.y);
+    const start = { x: hero.x, z: hero.y };
+    const proposed = ASH_MAP.move(hero.x, hero.y, nx - hero.x, ny - hero.y);
+    const position = adventureCombat?.limitMovement(start, proposed) ?? proposed;
     hero.x = position.x;
     hero.y = position.z;
   } else {
@@ -1230,7 +1269,6 @@ var SMOKES = [], FLAGS = [];
   window.__YATAI = N;
   say('🏮 昭和横丁：' + N + ' 家屋台 + ' + (N) + ' 位老板已开张');
 })();
-if (isTouch) document.getElementById('tipTxt').textContent = '拖动左下角摇杆移动';
 if (!EMPTY_MAP) say('🌍 3D 世界：真 3D 树 ' + nRealTrees + ' · 道具 ' + nProps + ' · 建筑 ' + nBld);
 
 /* ---------------- 主循环 ---------------- */
@@ -1239,18 +1277,15 @@ function loop(now) {
   const dt = Math.max(0, Math.min((now - (last ?? now)) / 1000, 0.05)); last = now;
 
   const activeCamera = CAM();
-  const mouseAvailable = mouseFacing.active && !jo.on;
+  const mouseAvailable = mouseFacing.active;
   const mouseAimReady = mouseAvailable && readMouseAim(activeCamera);
   const movementLocked = adventureCombat?.movementLocked;
-  const forward = Number(movementKeys.has('keyw') || movementKeys.has('arrowup')) -
-    Number(movementKeys.has('keys') || movementKeys.has('arrowdown'));
-  const sideways = Number(movementKeys.has('keyd') || movementKeys.has('arrowright')) -
-    Number(movementKeys.has('keya') || movementKeys.has('arrowleft'));
-  const keyboardMoving = !movementLocked && (forward !== 0 || sideways !== 0);
+  const keyboardMoving = !movementLocked && adventureInput.forwardHeld;
+  const touchSpeed = movementLocked ? 0 : adventureInput.touchMove.length();
   if (movementLocked) {
     stopClickWalk();
     hero.vx = hero.vy = 0;
-  } else if (jo.on || movementKeys.size) {
+  } else if (keyboardMoving || touchSpeed) {
     adventureCombat?.cancelTarget();
     stopClickWalk();
   } else {
@@ -1263,49 +1298,44 @@ function loop(now) {
   const waypoint = clickWalk.path[0];
   const cameraAngle = CAM_MODE === 'persp' ? camPS.yaw + Math.PI : Math.PI / 4;
   const cameraCos = Math.cos(cameraAngle), cameraSin = Math.sin(cameraAngle);
-  let mx = 0, my = 0;
+  let inX = 0, inY = 0;
   let waypointDistance = Infinity;
-  if (keyboardMoving && mouseAimReady) {
+  if (touchSpeed) {
+    // Compensate for the camera tilt so the hero follows the thumb on screen.
+    const pitchScale = Math.max(0.2, Math.abs(activeCamera.getWorldDirection(mouseCameraDirection).y));
+    inX = adventureInput.touchMove.x * pitchScale;
+    inY = adventureInput.touchMove.y;
+    const length = Math.hypot(inX, inY);
+    inX /= length;
+    inY /= length;
+  } else if (keyboardMoving && mouseAimReady) {
     // 补偿俯视造成的纵向压缩，让世界移动方向对准屏幕上的鼠标。
     const pitchScale = Math.max(0.2, Math.abs(activeCamera.getWorldDirection(mouseCameraDirection).y));
     const forwardX = mouseAim.x * pitchScale;
     const forwardY = mouseAim.y;
     const length = Math.hypot(forwardX, forwardY);
-    // 右向量是朝鼠标的地面方向顺时针转 90°。
-    mx = (forward * forwardX - sideways * forwardY) / length;
-    my = (forward * forwardY + sideways * forwardX) / length;
+    inX = forwardX / length;
+    inY = forwardY / length;
   } else if (keyboardMoving) {
-    mx = sideways;
-    my = -forward;
+    inY = -1;
   } else if (waypoint) {
     const dx = waypoint.x - hero.x, dz = waypoint.z - hero.y;
     waypointDistance = Math.hypot(dx, dz);
-    mx = (dx * cameraCos - dz * cameraSin) / waypointDistance;
-    my = (dx * cameraSin + dz * cameraCos) / waypointDistance;
+    inX = (dx * cameraCos - dz * cameraSin) / waypointDistance;
+    inY = (dx * cameraSin + dz * cameraCos) / waypointDistance;
   }
-  if (jo.on && !movementLocked) { mx = jo.x; my = jo.y; }
-  // ★ 模拟量移动：轻推慢走、重推快跑、松手有惯性（可微调）
-  let inX = mx, inY = my;
-  const mag = Math.min(1, Math.hypot(inX, inY));
-  if (mag > 0.02) {
-    const length = Math.hypot(inX, inY);
-    inX /= length;
-    inY /= length;
-  } else { inX = inY = 0; }
-  // 目标速度：幅度 0~1 平方 → 低推极慢（微调），满推 = hero.speed
-  const curve = mag * mag;
-  const followMouse = !waypoint && mouseAvailable && !charReady;
-  const tvx = inX * hero.speed * curve, tvy = inY * hero.speed * curve;
-  const accel = Math.min(1, (mag > 0.02 ? 9 : 14) * dt);
-  if (keyboardMoving || waypoint) {
+  const followMouse = !touchSpeed && !waypoint && mouseAvailable && !charReady;
+  if (keyboardMoving || waypoint || touchSpeed) {
     // 平滑加速，转向时沿新的方向保持速度，避免转身后仍往旧方向滑。
     const previousSpeed = Math.hypot(hero.vx, hero.vy);
-    const speed = previousSpeed + (hero.speed - previousSpeed) * accel;
+    const targetSpeed = hero.speed * (touchSpeed || 1);
+    const speed = previousSpeed + (targetSpeed - previousSpeed) * Math.min(1, 9 * dt);
     hero.vx = inX * speed;
     hero.vy = inY * speed;
   } else {
-    hero.vx += (tvx - hero.vx) * accel;
-    hero.vy += (tvy - hero.vy) * accel;
+    const remaining = 1 - Math.min(1, 14 * dt);
+    hero.vx *= remaining;
+    hero.vy *= remaining;
   }
   const sp = Math.hypot(hero.vx, hero.vy);
   const fromX = hero.x, fromZ = hero.y;
@@ -1315,7 +1345,7 @@ function loop(now) {
     const step = Math.min(dt, waypointDistance / sp);
     tryMove(hero.x + wx * step, hero.y + wz * step);
     if (waypoint && step > 0 && Math.hypot(hero.x - fromX, hero.y - fromZ) < 0.0001) clearClickPath();
-    if (waypoint) {
+    if (waypoint || touchSpeed) {
       const tilt = Math.abs(activeCamera.getWorldDirection(mouseCameraDirection).y);
       setHeroFacing(Math.atan2(inX, inY * tilt) * 180 / Math.PI);
     } else if (!followMouse) {
@@ -1410,49 +1440,50 @@ function loop(now) {
   }
   // 同时对齐相机的朝向与上下轴，让立绘在屏幕上保持竖直。
   heroMesh.quaternion.copy(activeCamera.quaternion);
+  if (ASH_MAP && !dungeon) {
+    sun.target.position.set(hero.x, 0, hero.y);
+    sun.position.set(hero.x - 36, 45, hero.y - 19);
+  }
   ashWorld?.update(dt, activeCamera, hero.x, hero.y, HERO_H, now / 1000);
   adventureCombat?.update(dt, now / 1000);
   const destination = clickWalk.groundOrder ? clickWalk.path.at(-1) : null;
   clickDestination.visible = !!destination;
   if (destination) clickDestination.position.set(destination.x, 0.07, destination.z);
   if (followMouse && mouseAimReady) setHeroFacing(Math.atan2(mouseAim.x, mouseAim.y) * 180 / Math.PI);
-  const combatPose = adventureCombat?.pose;
-  if (combatPose) faceWorld(combatPose.facing);
+  const combatFacing = adventureCombat?.combatFacing;
+  if (combatFacing) faceWorld(combatFacing);
   let heroTexture = CH[hero.dir];
   const heroFrame = heroUni.uFrame.value;
   heroFrame.set(0, 0, 1, 1);
   if (EMPTY_MAP) {
     let column = 0;
     const distance = Math.hypot(hero.x - fromX, hero.y - fromZ);
-    if (distance > dt * 0.12) {
+    if (!combatFacing && distance > dt * 0.12) {
       column = Math.floor(walkPhase) + 1;
       const frame = CH_WALK[hero.dir][column - 1];
       if (frame.image) heroTexture = frame;
-      walkPhase = (walkPhase + distance * 1.6) % WALK_FRAMES;
+      walkPhase = (walkPhase + distance * 3.2) % HEYUN_WALK_FRAMES;
     } else {
       walkPhase = 0;
     }
     const page = Math.floor(hero.facing / HEYUN_DIRECTIONS_PER_PAGE);
     const atlas = loadHeyunAtlas(page);
-    if (atlas.image) {
-      const row = hero.facing % HEYUN_DIRECTIONS_PER_PAGE;
-      const columns = WALK_FRAMES + 1;
+    const row = hero.facing % HEYUN_DIRECTIONS_PER_PAGE;
+    const dagger = adventureCombat && loadDaggerPage(adventureCombat.daggerForm, page);
+    const attackFrame = adventureCombat?.basicAttackFrame;
+    if (attackFrame != null) loadDaggerPage((adventureCombat.daggerForm + 1) % HeyunDaggerForms.length, page);
+    if (attackFrame != null && dagger?.image) {
+      const clip = HeyunActions.basic;
+      const columns = clip.keys.length;
+      heroFrame.set(heyunCombatColumn(clip, attackFrame) / columns, 1 - (row + 1) / HEYUN_DIRECTIONS_PER_PAGE,
+        1 / columns, 1 / HEYUN_DIRECTIONS_PER_PAGE);
+      heroTexture = dagger;
+      heroMesh.scale.x = (192 / 240) / (186 / 300);
+    } else if (atlas.image) {
+      const columns = HEYUN_WALK_FRAMES + 1;
       heroFrame.set(column / columns, 1 - (row + 1) / HEYUN_DIRECTIONS_PER_PAGE,
         1 / columns, 1 / HEYUN_DIRECTIONS_PER_PAGE);
       heroTexture = atlas;
-    }
-    if (combatPose) {
-      const clip = HeyunActions[combatPose.name];
-      const combatAtlas = getHeyunCombatTexture(clip.group, hero.facing);
-      if (combatAtlas.image) {
-        const row = hero.facing % 8;
-        const columns = HEYUN_COMBAT_COLUMNS[clip.group];
-        heroFrame.set(heyunCombatColumn(clip, combatPose.frame) / columns, 1 - (row + 1) / 8, 1 / columns, 1 / 8);
-        heroTexture = combatAtlas;
-        heroMesh.scale.x = (192 / 240) / (186 / 300);
-      } else {
-        heroMesh.scale.y *= combatPose.frame < clip.effect ? 0.9 : 1.05;
-      }
     }
   }
   heroMesh.position.x = hero.x;
@@ -1517,6 +1548,15 @@ window.__OCTO = {
   scene: scene, renderer: renderer, cam: cam, camP: camP, CAM_DIR: CAM_DIR, hero: hero,
   ashWorld, adventureMap: ASH_MAP, initialSpawn: spawn, canvas: cv, getCamera: CAM, pointAt, walkTo,
   screenAngle, heroHeight: HERO_H,
+  transitionTo(x, z) {
+    this.stopWalking();
+    hero.x = x;
+    hero.y = z;
+    camTarget.set(x, 1.05, z);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      cv.animate([{ filter: 'brightness(0.22)' }, { filter: 'brightness(1)' }], { duration: 280 });
+    }
+  },
   get facingWorld() {
     const cameraAngle = CAM_MODE === 'persp' ? camPS.yaw + Math.PI : Math.PI / 4;
     const angle = hero.facing * Math.PI / 32;
@@ -1529,7 +1569,10 @@ window.__OCTO = {
     stopClickWalk();
     hero.vx = hero.vy = 0;
   },
-  setCombat(combat) { adventureCombat = combat; },
+  setCombat(combat) {
+    adventureCombat = combat;
+    if (combat.inspect) this.inspectCombat = combat.inspect;
+  },
   resize: resize, blit: blit, initFX: initFX, TW: TW, MW: MW, MH: MH,
   start() {
     if (started) return;

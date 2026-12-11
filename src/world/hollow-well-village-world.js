@@ -285,7 +285,7 @@ function mountHollowWellVillage(query) {
     const directions = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'];
     for (const dir of directions) {
       still.set(dir, loadHeyunSprite('idle/dir_' + dir, loader));
-      walk.set(dir, [1, 2, 3, 4].map(i => loadHeyunSprite('walk/dir_' + dir + '_0' + i, loader)));
+      walk.set(dir, Array.from({ length: HEYUN_WALK_FRAMES }, (_, i) => loadHeyunSprite('walk/dir_' + dir + '_0' + (i + 1), loader)));
     }
     const height = 2.47, geom = new THREE.PlaneGeometry(height * 0.62, height);
     geom.translate(0, height / 2, 0);
@@ -316,7 +316,7 @@ function mountHollowWellVillage(query) {
       const stride = Math.hypot(position.x - player.x, position.z - player.z);
       if (mx || my) direction = directions[(Math.round(Math.atan2(mx, my) / (Math.PI / 4)) + 8) % 8];
       Object.assign(player, position);
-      phase = stride > 0.003 ? (phase + stride * 1.57) % 4 : 0;
+      phase = stride > 0.003 ? (phase + stride * 3.14) % HEYUN_WALK_FRAMES : 0;
       const animated = walk.get(direction)[Math.floor(phase)];
       const idle = still.get(direction);
       const texture = stride > 0.003 && animated.image ? animated : idle.image ? idle : heroMat.map;

@@ -1,0 +1,101 @@
+{
+  "characterCount": 18,
+  "characterDesignVariant": "standard",
+  "directionCount": 64,
+  "walkFramesPerDirection": 8,
+  "totalWalkFrames": 9216,
+  "atlasCount": 144,
+  "overview": "角色移动图总览.png",
+  "characters": [
+    {
+      "manifest": "绯砾/meta.json",
+      "preview": "绯砾/walk-preview.gif",
+      "name": "绯砾"
+    },
+    {
+      "manifest": "纪航/meta.json",
+      "preview": "纪航/walk-preview.gif",
+      "name": "纪航"
+    },
+    {
+      "manifest": "澜函/meta.json",
+      "preview": "澜函/walk-preview.gif",
+      "name": "澜函"
+    },
+    {
+      "manifest": "澜合/meta.json",
+      "preview": "澜合/walk-preview.gif",
+      "name": "澜合"
+    },
+    {
+      "manifest": "琉双/meta.json",
+      "preview": "琉双/walk-preview.gif",
+      "name": "琉双"
+    },
+    {
+      "manifest": "陆筛/meta.json",
+      "preview": "陆筛/walk-preview.gif",
+      "name": "陆筛"
+    },
+    {
+      "manifest": "沐轴/meta.json",
+      "preview": "沐轴/walk-preview.gif",
+      "name": "沐轴"
+    },
+    {
+      "manifest": "青简/meta.json",
+      "preview": "青简/walk-preview.gif",
+      "name": "青简"
+    },
+    {
+      "manifest": "群曜/meta.json",
+      "preview": "群曜/walk-preview.gif",
+      "name": "群曜"
+    },
+    {
+      "manifest": "杉芽/meta.json",
+      "preview": "杉芽/walk-preview.gif",
+      "name": "杉芽"
+    },
+    {
+      "manifest": "时返/meta.json",
+      "preview": "时返/walk-preview.gif",
+      "name": "时返"
+    },
+    {
+      "manifest": "梭青/meta.json",
+      "preview": "梭青/walk-preview.gif",
+      "name": "梭青"
+    },
+    {
+      "manifest": "汀阶/meta.json",
+      "preview": "汀阶/walk-preview.gif",
+      "name": "汀阶"
+    },
+    {
+      "manifest": "彤鉴/meta.json",
+      "preview": "彤鉴/walk-preview.gif",
+      "name": "彤鉴"
+    },
+    {
+      "manifest": "苇递/meta.json",
+      "preview": "苇递/walk-preview.gif",
+      "name": "苇递"
+    },
+    {
+      "manifest": "溪弦/meta.json",
+      "preview": "溪弦/walk-preview.gif",
+      "name": "溪弦"
+    },
+    {
+      "manifest": "斜照/meta.json",
+      "preview": "斜照/walk-preview.gif",
+      "name": "斜照"
+    },
+    {
+      "manifest": "星衡/meta.json",
+      "preview": "星衡/walk-preview.gif",
+      "name": "星衡"
+    }
+  ]
+}

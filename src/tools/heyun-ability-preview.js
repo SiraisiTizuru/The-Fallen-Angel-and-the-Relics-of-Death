@@ -33,6 +33,7 @@
   base.height = stage.height;
   const atlasFolder = new URL('../../assets/art/ch/topdown/heyun/idle/', document.currentScript.src);
   const sprites = {};
+  const battleSheets = new Map();
   const cold = '#a6f5e0';
   const light = '#edfff3';
   const warm = '#ebae73';
@@ -59,8 +60,19 @@
   function angle(a, b) { return Math.atan2(b[1] - a[1], b[0] - a[0]); }
   function polar([x, y], r, theta) { return [x + r * Math.cos(theta), y + r * Math.sin(theta)]; }
   function facing(a, b) {
-    const step = Math.round(Math.atan2(b[0] - a[0], b[1] - a[1]) / (Math.PI / 4));
-    return directions[(step + 8) % 8];
+    const step = Math.round(Math.atan2(b[0] - a[0], b[1] - a[1]) * 32 / Math.PI);
+    return (step + 64) % 64;
+  }
+
+  function combatSheet(name) {
+    if (!battleSheets.has(name)) {
+      const sheet = new Image();
+      battleSheets.set(name, sheet);
+      sheet.onload = render;
+      sheet.onerror = () => { document.getElementById('load-error').hidden = false; };
+      loadHeyunCombatImage(name, url => { sheet.src = url; }, sheet.onerror);
+    }
+    return battleSheets.get(name);
   }
 
   function path(points, color, width = 1, alpha = 1, fill = false, dash = []) {
@@ -168,11 +180,27 @@
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.translate(x, y);
+    if (!ghost) {
+      const name = clip.id === 'blink' && frame >= 53 ? 'return' : clip.id;
+      const actionFrame = name === 'return' ? frame - 53 : frame;
+      const action = HeyunActions[name];
+      if (actionFrame < action.end) {
+        const sheet = combatSheet(action.group + '-' + Math.floor(dir / 8));
+        if (sheet.naturalWidth) {
+          const col = heyunCombatColumn(action, actionFrame);
+          const battleWidth = h * 192 / 240;
+          ctx.drawImage(sheet, col * 192, (dir % 8) * 240, 192, 240, -battleWidth / 2, -h * 229 / 240, battleWidth, h);
+          ctx.restore();
+          return;
+        }
+      }
+    }
     ctx.rotate(lean);
     ctx.scale(1 + crouch * 0.28, 1 - crouch);
     if (ghost) ctx.filter = 'brightness(1.7) sepia(1) hue-rotate(92deg)';
-    if (sprites[dir]?.naturalWidth) {
-      ctx.drawImage(sprites[dir], -w / 2, -h * 0.96, w, h);
+    const idle = sprites[directions[Math.round(dir / 8) % 8]];
+    if (idle?.naturalWidth) {
+      ctx.drawImage(idle, -w / 2, -h * 0.96, w, h);
     } else {
       ctx.fillStyle = '#a8c8b6';
       ctx.beginPath();

@@ -5,6 +5,13 @@
     gather: { name: '余烬扣环', effect: '横扫同时命中至少 3 个敌人，返还本次消耗的 2 点余火。' },
     reach: { name: '裂钟碎片', effect: '横扫变为穿过敌人的远斩。距离更长，覆盖范围更窄。' },
   };
+  const starterWeapon = 'training-blade';
+  const healingPotion = 'healing-potion';
+  const items = {
+    [starterWeapon]: { name: '练习木剑', kind: 'weapon', glyph: '木', attack: 15, stack: 1, color: 0xd6b584 },
+    'iron-blade': { name: '渡口铁剑', kind: 'weapon', glyph: '铁', attack: 20, stack: 1, color: 0xadc8d8 },
+    [healingPotion]: { name: '小瓶疗伤药', kind: 'potion', glyph: '药', heal: 44, stack: 9, color: 0xe89383 },
+  };
   const memories = {
     barrel: {
       court: 'riverside-court', name: '倒扣的木桶', relic: 'gather',
@@ -25,5 +32,5 @@
       roster: [['guard', 11, 9], ['stalker', 9, 10], ['stalker', 13, 10], ['stalker', 11, 6]],
     },
   };
-  root.AdventureContent = { relics, memories, fragmentsToUnlock: 2 };
+  root.AdventureContent = { relics, memories, fragmentsToUnlock: 2, items, starterWeapon, healingPotion };
 })(globalThis);

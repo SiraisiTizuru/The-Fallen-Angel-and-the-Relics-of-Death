@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>怪物六十四向动作预览</title>
+<style>
+  :root { color-scheme: dark; background: #161c19; color: #ece5d4; font: 1rem system-ui, sans-serif; }
+  body { max-width: 52rem; padding: clamp(1rem, 4vw, 2.5rem); margin: auto; }
+  h1 { font-size: clamp(1.5rem, 5vw, 2.2rem); margin: 0 0 1rem; }
+  .controls { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; margin: .85rem 0; }
+  .controls label { display: inline-flex; align-items: center; gap: .45rem; }
+  select, button { font: inherit; padding: .4rem .55rem; color: inherit; background: #2c3932; border: 1px solid #658172; border-radius: .3rem; }
+  button:not(:disabled) { cursor: pointer; }
+  a { color: #e8cb90; }
+  #stage { display: block; width: min(100%, 24rem); height: auto; aspect-ratio: 1; border: 1px solid #58695d; border-radius: .4rem;
+    background: radial-gradient(ellipse at center, #3e4b3e, #26332d); }
+  #status { min-height: 1.6rem; margin: .45rem 0; color: #d2c8ad; }
+  #angle { width: min(50vw, 16rem); }
+  :focus-visible { outline: 2px solid #e8cb90; outline-offset: 3px; }
+</style>
+<main>
+  <h1>怪物六十四向动作预览</h1>
+  <div class="controls">
+    <label>怪物 <select id="monster"></select></label>
+    <label>动作 <select id="action"><option value="attack">攻击</option><option value="knockback">击退</option></select></label>
+    <button id="play" type="button" disabled>播放</button>
+  </div>
+  <div class="controls">
+    <label>方向 <input id="angle" type="range" min="0" max="63" value="12"></label>
+    <output id="bearing" for="angle"></output>
+  </div>
+  <canvas id="stage" width="160" height="160" role="img" aria-label="当前怪物的动作帧"></canvas>
+  <p id="status" role="status"></p>
+  <a id="download" download>下载当前方向所在图集</a>
+</main>
+<script src="../assets/art/monsters/movement/manifest.js"></script>
+<script src="monster-action-poses.js"></script>
+<script>
+  'use strict';
+  const pick = id => document.getElementById(id);
+  const monster = pick('monster'), action = pick('action'), angle = pick('angle'), play = pick('play');
+  const bearing = pick('bearing'), status = pick('status'), download = pick('download');
+  const context = pick('stage').getContext('2d');
+  const roster = MONSTER_MOVEMENT_ATLASES.monsters;
+  const directions = ['南', '东南', '东', '东北', '北', '西北', '西', '西南'];
+  const playback = { attack: [105, 105, 120, 85, 105, 205], knockback: [75, 95, 90, 105, 220] };
+  const cell = 160, rows = 8;
+  const cache = new Map();
+  let image, sourceRow = 0, durations = playback.attack, title = '';
+  let requested = 0, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let animation = 0, epoch = 0, last = -1;
+
+  for (const entry of roster) monster.add(new Option(entry.id + ' ' + entry.name, entry.id));
+  const query = new URLSearchParams(location.search);
+  if (roster.some(entry => entry.id === query.get('id'))) monster.value = query.get('id');
+  if (query.get('action') === 'knockback') action.value = 'knockback';
+
+  function paint(frame) {
+    if (frame === last || !image) return;
+    last = frame;
+    context.clearRect(0, 0, cell, cell);
+    context.drawImage(image, frame * cell, sourceRow * cell, cell, cell, 0, 0, cell, cell);
+    status.textContent = title + ' · 第 ' + (frame + 1) + ' / ' + durations.length + ' 帧';
+  }
+
+  function iterate(time) {
+    const elapsed = (time - epoch) % (durations.reduce((a, b) => a + b, 0) + 210);
+    let remaining = elapsed;
+    let frame = 0;
+    while (frame < durations.length - 1 && remaining >= durations[frame]) remaining -= durations[frame++];
+    paint(frame);
+    animation = requestAnimationFrame(iterate);
+  }
+
+  function restart() {
+    cancelAnimationFrame(animation);
+    play.textContent = playing ? '暂停' : '播放';
+    if (playing && image) {
+      epoch = performance.now();
+      animation = requestAnimationFrame(iterate);
+    }
+  }
+
+  async function choose() {
+    const token = ++requested;
+    cancelAnimationFrame(animation);
+    image = null;
+    last = -1;
+    play.disabled = true;
+    download.removeAttribute('href');
+    const entry = roster[Number(monster.value) - 1];
+    const d = Number(angle.value);
+    const degrees = d * 360 / 64;
+    bearing.value = degrees + '° · ' + directions[Math.round(d / rows) % 8] + '附近';
+    const attack = action.value === 'attack';
+    const mode = attack ? '攻击' : '击退';
+    const base = '../art-source/monsters/' + encodeURIComponent(Number(entry.id) + '-' + entry.name) + '/素材/64向动作/';
+    const url = base + encodeURIComponent(mode) + '/atlas-' + Math.floor(d / rows) + '.png';
+    title = attack ? MONSTER_ACTIONS[Number(entry.id) - 1].name : '击退';
+    durations = playback[action.value];
+    status.textContent = '正在读取 ' + entry.name + ' · ' + title;
+    try {
+      if (!cache.has(url)) {
+        const sprite = new Image();
+        sprite.src = url;
+        cache.set(url, sprite.decode().then(() => sprite).catch(error => {
+          cache.delete(url);
+          throw error;
+        }));
+        if (cache.size > 16) cache.delete(cache.keys().next().value);
+      }
+      const loaded = await cache.get(url);
+      if (token !== requested) return;
+      if (loaded.naturalWidth !== cell * durations.length || loaded.naturalHeight !== cell * rows)
+        throw new Error('Unexpected atlas size');
+      image = loaded;
+      sourceRow = d % rows;
+      play.disabled = false;
+      download.href = url;
+      paint(0);
+      restart();
+    } catch {
+      if (token !== requested) return;
+      context.clearRect(0, 0, cell, cell);
+      status.textContent = '图集读取失败。';
+    }
+  }
+
+  monster.addEventListener('change', choose);
+  action.addEventListener('change', choose);
+  angle.addEventListener('input', choose);
+  play.addEventListener('click', () => { playing = !playing; restart(); });
+  choose();
+</script>
+</html>

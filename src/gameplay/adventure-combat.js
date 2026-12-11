@@ -1,486 +1,1075 @@
-function mountAdventureCombat(world, map) {
-  'use strict';
+'use strict';
 
+async function mountAdventureCombat(world, map, loadScripts) {
   const { layout } = map;
   const { hero, scene, canvas } = world;
-  const { relics, fragmentsToUnlock } = AdventureContent;
+  const { relics, fragmentsToUnlock, items, healingPotion } = AdventureContent;
+  const { distance, dot, offset, along, direction, segmentDistance, overlaps, trace } = CombatGeometry;
   const progress = AdventureProgress.load();
+  const { inventory } = progress;
+  const query = new URLSearchParams(location.search);
+  const floor = layout.floor ?? 0;
   const well = layout.id === 'well-depths';
-  const dungeon = !!layout.floor;
-  const maxEmber = 6;
-  const root = new THREE.Group();
-  scene.add(root);
+  const practice = !!floor && query.get('practice') === '1';
+  const touchControls = matchMedia('(pointer: coarse)').matches;
+  const maxEmber = 60;
+  const frameTime = 1 / 60;
+  const heroRadius = 0.32;
+  const camp = layout.supplyPoint ?? layout.spawn;
+  const actors = new THREE.Group();
+  const fx = createCombatEffects(world, map);
+  scene.add(actors);
   const ray = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
-  const shapeColor = { danger: 0xef6745, normal: 0xffdc93, reach: 0xa9ede9 };
   const enemyTypes = {
-    stalker: { hp: 24, speed: 2.9, color: 0xdbc096, cone: 0.78, range: 1.85, windup: 0.56, damage: 9 },
-    slinger: { hp: 24, speed: 2.25, color: 0x99b3b5, width: 0.52, range: 7.5, windup: 0.79, damage: 13 },
-    charger: { hp: 43, speed: 2.55, color: 0xc97b57, width: 0.84, range: 6.4, windup: 0.85, damage: 18, charge: true },
-    guard: { hp: 50, speed: 2.05, color: 0x99aa8d, cone: 0.78, range: 2.25, windup: 0.76, damage: 15, shield: true },
-    elite: { hp: 70, speed: 2.25, color: 0xbf7b9c, cone: 0.92, range: 2.45, windup: 0.7, damage: 17 },
-    keeper: { hp: 124, speed: 2.15, color: 0xbd8f65, cone: 0.95, range: 2.7, windup: 0.72, damage: 20 },
+    stalker: { art: '01', hp: 24, speed: 2.9, body: 0.42, height: 1.46, cone: 0.78, range: 1.85, windup: 34, recover: 36, damage: 9 },
+    slinger: { art: '26', hp: 24, speed: 2.25, body: 0.43, height: 1.95, width: 0.52, range: 7.5, windup: 47, recover: 48, damage: 13 },
+    charger: { art: '25', hp: 43, speed: 2.55, body: 0.54, height: 1.42, width: 0.84, range: 6.4, windup: 51, recover: 60, damage: 18 },
+    guard: { art: '27', hp: 50, speed: 2.05, body: 0.62, height: 1.69, cone: 0.78, range: 2.25, windup: 46, recover: 48, damage: 15 },
+    elite: { art: '15', hp: 70, speed: 2.25, body: 0.69, height: 2.15, cone: 0.92, range: 2.45, windup: 42, recover: 57, damage: 17 },
+    keeper: { art: '24', hp: 285, speed: 2.15, body: 0.92, height: 2.75, cone: 0.95, range: 2.7, windup: 43, recover: 48, damage: 16 },
   };
-  const encounterData = well
-    ? [{ id: 'well', x: 11, z: 9, roster: map.memory.roster }]
-    : layout.encounterAnchors;
-  const camp = well ? layout.spawn : { x: 61, z: 53.8 };
+  const encounterData = well ? [{ id: 'well', x: 11, z: 9, roster: map.memory.roster }] : layout.encounterAnchors;
+  const modelIds = encounterData.flatMap(pack =>
+    [...pack.roster, ...(pack.secondWave ?? [])].map(([role, , , art]) => art ?? enemyTypes[role].art));
+  if (encounterData.some(pack => pack.rule === 'keeper')) modelIds.push(enemyTypes.stalker.art);
+  const models = await loadMonsterModels(modelIds, loadScripts);
+  const moveCooldown = { blink: 360, swap: 480, seal: 1440 };
+  const cooldowns = {};
+  const projectiles = [], drops = [];
   const point = () => ({ x: hero.x, z: hero.y });
-  const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-  let packs, target, aim = null, lastFacing = { x: 0, z: -1 };
-  let ember, salves, cooldown, attack, ended, notice, noticeTime, gameOver, readStory;
-  const drops = [], effects = [];
-  const dialog = document.getElementById('adventure-relics');
-  const choices = document.getElementById('adventure-relic-choices');
-  const objective = document.getElementById('combat-objective');
-  const message = document.getElementById('combat-message');
-  const resources = document.getElementById('combat-resources');
-  const interactButton = document.getElementById('combat-interact');
-  const healButton = document.getElementById('combat-heal');
-  const skillButton = document.getElementById('combat-skill');
-  const bossBar = document.getElementById('combat-boss');
+  const pick = id => document.getElementById(id);
+  const dialog = pick('adventure-relics');
+  const choices = pick('adventure-relic-choices');
+  const objective = pick('combat-objective');
+  const message = pick('combat-message');
+  const resources = pick('combat-resources');
+  const interactButton = pick('combat-interact');
+  const skillButton = pick('combat-skill');
+  const blinkButton = pick('combat-blink');
+  const swapButton = pick('combat-swap');
+  const sealButton = pick('combat-seal');
+  const healButton = pick('combat-heal');
+  const bossBar = pick('combat-boss');
   const bossMeter = bossBar.querySelector('meter');
+  let packs, target, selected, aim, action, queued, deferredClick, reaction, rift, sealed;
+  let ember, protection, tick, accumulator, gameOver, readStory, ended;
+  let notice, noticeTime, hitboxes = query.get('hitboxes') === '1';
+  let nextDaggerForm = 0;
+
+  const foldUnlocked = () => practice || floor > 1 || progress.firstEncounterCleared;
+  const swapUnlocked = practice || floor >= 4;
+  const sealUnlocked = practice || floor >= 10;
+  const liveEnemies = () => packs.flatMap(pack => pack.enemies).filter(enemy => enemy.hp > 0 && !enemy.sealed);
+  const activePacks = () => packs.filter(pack => pack.started && !pack.done);
+  const clearSight = (a, b) => map.canWalkSegment(a, b);
+  const lit = (player, at) => !floor || (distance(player, at) < map.lightRange && clearSight(player, at));
+  const gameActiveNear = player => activePacks().some(pack => distance(player, pack) <= (pack.leash ?? 11) + 2);
+  const canHeal = () => inventory.quantities[healingPotion] > 0 && hero.hp < hero.maxHp;
+  const canEquip = () => !gameActiveNear(point());
+  const bag = mountAdventureInventory(inventory, {
+    canEquip, canUse: canHeal,
+    equip(id) {
+      if (!canEquip() || items[id]?.kind !== 'weapon' || !inventory.quantities[id]) return;
+      inventory.equippedWeapon = id;
+      tell('装备了「' + items[id].name + '」。');
+      persist();
+    },
+    use: () => request('heal'),
+  });
+  const modalOpen = () => dialog.open || bag.open;
 
   function tell(text) {
     notice = text;
     noticeTime = 4.8;
   }
   function persist() {
-    if (!AdventureProgress.save(progress)) tell('本次进度已记录。浏览器无法保存，下次打开可能需要重来。');
+    if (!practice && !AdventureProgress.save(progress)) tell('浏览器无法保存这次进度。');
   }
-  function direction(from, to, fallback = lastFacing) {
-    const length = distance(from, to);
-    return length < 0.04 ? fallback : { x: (to.x - from.x) / length, z: (to.z - from.z) / length };
-  }
-  function place(pack, x, z) {
-    const aim = well ? { x, z } : { x: pack.x + x, z: pack.z + z };
-    return map.canWalkSegment(pack, aim) ? aim : map.move(pack.x, pack.z, aim.x - pack.x, aim.z - pack.z);
-  }
-  function dispose(object) {
-    object.parent?.remove(object);
-    object.traverse(child => {
-      child.geometry?.dispose();
-      child.material?.dispose();
-    });
+  function addEmber(amount) { ember = Math.min(maxEmber, ember + amount); }
+  function setPosition(p) { hero.x = p.x; hero.y = p.z; }
+
+  function radiusRing(radius, color, altitude = 0.045) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(radius - 0.025, radius + 0.025, 32),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = altitude;
+    return ring;
   }
 
-  function spawnEnemy(pack, name, home) {
+  function spawn(pack, [name, x, z, artOverride]) {
     const type = enemyTypes[name];
-    const boss = name === 'keeper';
-    const tall = boss || name === 'elite' || name === 'guard';
-    const height = boss ? 2.9 : tall ? 2.35 : 1.72;
+    const art = artOverride ?? type.art;
+    const desired = well ? { x, z } : offset(pack, x, z);
+    const home = clearSight(pack, desired) ? desired : trace(pack, desired, p => !map.isBlocked(p.x, p.z));
     const figure = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.IcosahedronGeometry(tall ? 0.53 : 0.39, 0),
-      new THREE.MeshStandardMaterial({ color: type.color, roughness: 0.78, emissive: 0x341e16, emissiveIntensity: 0.27 }));
-    body.position.y = height * 0.43;
-    body.scale.set(1.18, height * 0.74, 0.73);
-    const mask = new THREE.Mesh(new THREE.OctahedronGeometry(tall ? 0.28 : 0.21),
-      new THREE.MeshStandardMaterial({ color: 0xe0d4b8, roughness: 0.55, emissive: 0x3e291c }));
-    mask.position.set(0, height * 0.75, -0.1);
-    const halo = new THREE.Mesh(new THREE.RingGeometry(tall ? 0.52 : 0.38, tall ? 0.6 : 0.45, 22),
-      new THREE.MeshBasicMaterial({ color: boss ? 0xeaac61 : type.color, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
-    halo.rotation.x = -Math.PI / 2;
-    halo.position.y = 0.035;
-    figure.add(body, mask, halo);
-    if (type.shield) {
-      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.88, 0.18), new THREE.MeshStandardMaterial({ color: 0x69857a }));
-      shield.position.set(0, height * 0.4, -0.47);
-      figure.add(shield);
-    }
-    const wait = 0.32 + (pack.enemies.length % 4) * 0.24;
-    const enemy = { ...home, home, pack, name, type, hp: type.hp, wait, face: { x: 0, z: 1 }, figure, body, mask, halo, windup: null, flashes: 0, turns: 0 };
-    body.userData.combatEnemy = mask.userData.combatEnemy = enemy;
+    const model = models.create(art, type.height);
+    const selection = radiusRing(type.body + 0.11, 0xffcc91);
+    const hitbox = radiusRing(type.body, 0xeaaafa);
+    const pickBody = new THREE.Mesh(new THREE.CylinderGeometry(type.body + 0.15, type.body + 0.15, type.height, 10),
+      new THREE.MeshBasicMaterial({ visible: false }));
+    pickBody.position.y = type.height / 2;
+    figure.add(model.mesh, selection, hitbox, pickBody);
+    const enemy = { ...home, home, pack, name, type, art, hp: type.hp, figure, model, selection, hitbox, pickBody,
+      face: { x: 0, z: 1 }, wait: 22 + pack.enemies.length * 13, walkMs: 0, turns: 0, flash: 0, exposed: 0 };
     figure.position.set(home.x, 0, home.z);
-    root.add(figure);
+    figure.visible = false;
+    pickBody.userData.enemy = enemy;
+    actors.add(figure);
     pack.enemies.push(enemy);
-  }
-  const liveEnemies = () => packs.flatMap(pack => pack.enemies).filter(enemy => enemy.hp > 0);
-
-  function indicator(origin, facing, shape, color, opacity) {
-    const outline = new THREE.Shape();
-    if (shape.radius) {
-      outline.absarc(0, 0, shape.radius, 0, Math.PI * 2, false);
-    } else if (shape.width) {
-      outline.moveTo(0, -shape.width);
-      outline.lineTo(shape.range, -shape.width);
-      outline.lineTo(shape.range, shape.width);
-      outline.lineTo(0, shape.width);
-      outline.closePath();
-    } else {
-      outline.moveTo(0, 0);
-      for (let i = 0; i <= 20; i++) {
-        const angle = -shape.cone + 2 * shape.cone * i / 20;
-        outline.lineTo(Math.cos(angle) * shape.range, Math.sin(angle) * shape.range);
-      }
-      outline.closePath();
-    }
-    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(outline), new THREE.MeshBasicMaterial({
-      color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
-    }));
-    mesh.rotation.order = 'YXZ';
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.rotation.y = -Math.atan2(facing.z, facing.x);
-    mesh.position.set(origin.x, 0.065, origin.z);
-    root.add(mesh);
-    return mesh;
-  }
-  function contains(origin, facing, shape, victim) {
-    const dx = victim.x - origin.x, dz = victim.z - origin.z;
-    const along = dx * facing.x + dz * facing.z;
-    if (shape.radius) return Math.hypot(dx, dz) <= shape.radius;
-    if (shape.width) return along >= 0 && along <= shape.range && Math.abs(dx * facing.z - dz * facing.x) <= shape.width;
-    return Math.hypot(dx, dz) <= shape.range && Math.atan2(Math.abs(dx * facing.z - dz * facing.x), along) <= shape.cone;
-  }
-  function flash(origin, facing, shape, color) {
-    effects.push({ mesh: indicator(origin, facing, shape, color, 0.72), time: 0.23, origin: { x: origin.x, z: origin.z } });
+    return enemy;
   }
 
   function addDrop(at, kind, id) {
-    const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.32),
-      new THREE.MeshBasicMaterial({ color: 0xb3e4d4, toneMapped: false }));
+    const color = kind === 'item' ? items[at.item].color : kind === 'wedge' ? 0xebbe7d : 0xb3e4d4;
+    const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.31),
+      new THREE.MeshBasicMaterial({ color, toneMapped: false }));
     mesh.position.set(at.x, 0.52, at.z);
-    root.add(mesh);
-    drops.push({ ...at, kind, id, mesh });
-  }
-  function finishPack(pack, at) {
-    pack.done = true;
-    if (pack.id === 'well') {
-      ended = true;
-      addDrop(at, 'fragment', map.memory.relic);
-      tell('回声消散了。拾取碎片，沿绳梯返回寒井村。');
-    } else {
-      tell(pack.name + '已清理。');
-    }
-  }
-  function defeat(enemy) {
-    if (enemy.windup) dispose(enemy.windup.mesh);
-    dispose(enemy.figure);
-    if (target === enemy) target = null;
-    if (enemy.pack.enemies.every(foe => foe.hp <= 0)) finishPack(enemy.pack, enemy);
-  }
-  function strike(skill, chosen) {
-    if (gameOver || cooldown > 0 || dialog.open) return;
-    if (skill && ember < 2) {
-      tell('余火不足。普攻击中敌人可回复余火。');
-      return;
-    }
-    const origin = point();
-    const ranged = skill && progress.equipped === 'reach';
-    const shape = ranged ? { width: 0.72, range: 6.5 } : skill ? { cone: 1.42, range: 3.55 } : { cone: 0.78, range: 2.3 };
-    const nearest = liveEnemies().filter(enemy => distance(origin, enemy) <= (skill ? shape.range : 2.4)
-      && map.canWalkSegment(origin, enemy)).sort((a, b) => distance(origin, a) - distance(origin, b))[0];
-    const facing = direction(origin, chosen ?? (skill && aim ? aim : nearest) ?? aim ?? origin);
-    lastFacing = facing;
-    target = null;
-    world.stopWalking();
-    if (skill) ember -= 2;
-    cooldown = skill ? 0.66 : 0.43;
-    attack = { ...shape, facing, skill, ranged, refund: skill && progress.equipped === 'gather', time: skill ? 0.17 : 0.11 };
-  }
-  function resolveAttack() {
-    const origin = point();
-    const { facing, skill, ranged } = attack;
-    flash(origin, facing, attack, ranged ? shapeColor.reach : shapeColor.normal);
-    let hits = 0;
-    for (const enemy of liveEnemies()) {
-      if (!contains(origin, facing, attack, enemy) || !map.canWalkSegment(origin, enemy)) continue;
-      const approach = direction(enemy, origin);
-      const guarded = enemy.type.shield && approach.x * enemy.face.x + approach.z * enemy.face.z > 0.5;
-      enemy.hp = Math.max(0, enemy.hp - (guarded ? 5 : skill ? 30 : 15));
-      enemy.flashes = 0.15;
-      hits++;
-      if (!enemy.hp) defeat(enemy);
-    }
-    if (!skill && hits) ember = Math.min(maxEmber, ember + 1);
-    if (attack.refund && hits >= 3) {
-      ember = Math.min(maxEmber, ember + 2);
-      tell('余烬扣环返还了 2 点余火。');
-    }
-    attack = null;
+    actors.add(mesh);
+    drops.push({ x: at.x, z: at.z, kind, id, item: at.item, count: at.count, mesh });
   }
 
-  function inLantern(player, target) {
-    return !dungeon || (distance(player, target) < map.lightRange && map.canWalkSegment(player, target));
+  function finishPack(pack, at) {
+    if (pack.secondWave && !pack.reinforcement) {
+      pack.reinforcement = tick + 38;
+      tell('投矛者来了。看到预警线就向侧面移动。');
+      return;
+    }
+    pack.done = true;
+    if (pack.rule === 'tutorial') {
+      progress.firstEncounterCleared = true;
+      persist();
+      tell(touchControls ? '学会了留隙。点「留隙」留下裂口，再点「返回裂口」返回。可在「圣器」选择专精。' :
+        '学会了留隙。按空格留下裂口，再按可返回。按 I 选择折锋或合缝。');
+    } else if (pack.rule === 'keeper') {
+      progress.keeperCleared = true;
+      persist();
+      tell('无声钟骸已倒下。下行楼梯已开放。');
+    } else if (pack.rule === 'wedge' && !progress.ironWedge) {
+      addDrop(at, 'wedge');
+      tell(touchControls ? '倒碑轿掉落了铁楔。靠近后点「拾取铁楔」。' : '倒碑轿掉落了铁楔。靠近后按 E 拾取。');
+    } else if (well) {
+      ended = true;
+      addDrop(at, 'fragment', map.memory.relic);
+      tell('回声消散了。拾取碎片后，从绳梯离开。');
+    } else tell(pack.name + '已清理。');
   }
-  function moveEnemy(enemy, dx, dz) {
-    const position = map.move(enemy.x, enemy.z, dx, dz);
-    if (!dungeon || distance(enemy.pack, position) <= enemy.pack.leash) Object.assign(enemy, position);
+
+  function clearWindup(enemy) {
+    if (!enemy.windup) return;
+    for (const beat of enemy.windup.beats) if (!beat.done) fx.dispose(beat.preview);
+    enemy.windup = null;
   }
-  function updateEnemy(enemy, dt, player) {
+
+  function defeat(enemy) {
+    clearWindup(enemy);
+    enemy.charge = null;
+    enemy.fall = 0;
+    if (target === enemy) target = null;
+    if (selected === enemy) selected = null;
+    if (enemy.pack.enemies.every(foe => foe.hp <= 0)) finishPack(enemy.pack, enemy);
+  }
+
+  function nearestEnemy(origin, range, reference) {
+    const aim = reference ?? origin;
+    return liveEnemies().filter(enemy => distance(origin, enemy) <= range && lit(origin, enemy))
+      .sort((a, b) => distance(aim, a) - distance(aim, b))[0];
+  }
+
+  function spaceFree(at, ignored = null) {
+    return !map.isBlocked(at.x, at.z, heroRadius) && liveEnemies().every(enemy =>
+      enemy === ignored || distance(at, enemy) > heroRadius + enemy.type.body * 0.82);
+  }
+
+  function limitMovement(start, end) {
+    let position = end;
+    for (const enemy of liveEnemies()) {
+      const radius = heroRadius + enemy.type.body * 0.82;
+      if (distance(start, enemy) < radius && distance(position, enemy) > distance(start, enemy)) continue;
+      if (segmentDistance(enemy, start, position) < radius) {
+        position = trace(start, position, at => distance(at, enemy) >= radius, 0.045);
+      }
+    }
+    return position;
+  }
+
+  function teleportLimit(start, forward, length) {
+    const arena = activePacks().find(pack => distance(start, pack) <= (pack.leash ?? 11));
+    const packetBoundary = at => !arena || distance(at, arena) <= (arena.leash ?? 11) + 0.3;
+    let free = null;
+    const end = along(start, forward, Math.min(6, length));
+    trace(start, end, at => {
+      if (map.isBlocked(at.x, at.z, heroRadius) || !packetBoundary(at)) return false;
+      if (spaceFree(at)) free = at;
+      return true;
+    }, 0.16);
+    return free && distance(start, free) >= 0.25 ? free : null;
+  }
+
+  function dismissRift() {
+    if (!rift) return;
+    fx.dispose(rift.marker);
+    fx.pulse(rift);
+    rift = null;
+  }
+
+  function cancelAction() {
+    if (action?.guide) fx.dispose(action.guide);
+    action = null;
+  }
+
+  function begin(name, forward, data = {}) {
+    target = null;
+    world.stopWalking();
+    action = { name, facing: forward, frame: 0, ...data };
+    if (name === 'basic') {
+      action.form = nextDaggerForm;
+      nextDaggerForm = (nextDaggerForm + 1) % HeyunDaggerForms.length;
+    }
+  }
+
+  function attackShape(name, at, riftAt) {
+    if (name === 'basic') return { cone: 0.78, range: 2.3 };
+    if (name === 'sweep') return progress.equipped === 'reach' ? { width: 0.72, range: 6.5 } : { cone: 1.42, range: 3.55 };
+    if (name === 'blade') return { cone: 40 * Math.PI / 180, range: progress.equipped === 'reach' ? 2.3 : 1.8 };
+    return { width: 0.45, range: distance(at, riftAt) + (progress.equipped === 'reach' ? 1 : 0) };
+  }
+
+  function projectileChoice(origin, reference) {
+    return projectiles.filter(spear => distance(spear, origin) <= 7 && lit(origin, spear) &&
+      (!reference || distance(spear, reference) <= 2.5))
+      .sort((a, b) => distance(reference ?? origin, a) - distance(reference ?? origin, b))[0];
+  }
+
+  function request(name, reference, chosen) {
+    if (gameOver || modalOpen() || map.activeTent) return;
+    if (action) {
+      if (name === 'blink' && action.name === 'basic' && action.frame >= 18 && foldUnlocked()) cancelAction();
+      else {
+        if (HeyunActions[action.name].end - action.frame <= 6) {
+          queued = { name, reference, chosen };
+          deferredClick = null;
+        }
+        return;
+      }
+    }
+    const at = point();
+    const forward = direction(at, reference ?? chosen ?? at, world.facingWorld);
+    if (name === 'basic' || name === 'skill') {
+      const move = name === 'basic' ? 'basic' : foldUnlocked() ? progress.foldSpecialty : 'sweep';
+      const special = move === 'blade' || move === 'seam';
+      const cost = move === 'basic' ? 0 : move === 'seam' ? 30 : 20;
+      if (special && (!rift || distance(at, rift) > 8 || (move === 'blade' && rift.used))) {
+        tell('先用留隙留下一个可用的裂口。');
+        return;
+      }
+      if (ember < cost) { tell('余火不足。普攻击中敌人可回复余火。'); return; }
+      const center = move === 'blade' ? rift : at;
+      const chosenVisible = chosen?.hp > 0 && !chosen.sealed;
+      const nearby = chosenVisible ? chosen : nearestEnemy(at, 6.5);
+      const aimAt = move === 'seam' ? rift : name === 'basic' && chosenVisible ? chosen : reference ?? nearby ?? along(center, forward, 1);
+      const attackFacing = direction(center, aimAt, forward);
+      begin(move, move === 'blade' ? direction(at, aimAt, forward) : attackFacing, {
+        attackFacing, anchor: special ? rift : null, cost,
+      });
+      if (move === 'seam') action.guide = fx.groundShape(at, attackFacing, attackShape(move, at, rift), fx.colors.fold, 0.18);
+      return;
+    }
+    if (name === 'blink') {
+      if (!foldUnlocked()) return;
+      if (rift) {
+        if (distance(at, rift) > 6 || !clearSight(at, rift) || !spaceFree(rift)) {
+          tell('裂口太远，或回程落点被挡住。');
+          return;
+        }
+        begin('return', direction(at, rift, forward), { anchor: rift });
+        action.guide = fx.marker(rift, 'landing');
+      } else if (tick >= cooldowns.blink) {
+        const length = reference ? distance(at, reference) : 6;
+        const destination = teleportLimit(at, forward, length);
+        if (!destination) { tell('前方没有可以站立的落点。'); return; }
+        begin('blink', forward, { length });
+        action.guide = fx.marker(destination, 'landing');
+      }
+      return;
+    }
+    if (name === 'swap' && swapUnlocked && tick >= cooldowns.swap && ember >= 15) {
+      const spear = projectileChoice(at, reference);
+      if (!spear) { tell('光标附近没有可交换的敌矛。'); return; }
+      begin('swap', direction(at, spear, forward), { spear });
+      fx.pulse(spear);
+    } else if (name === 'seal' && sealUnlocked && !sealed && tick >= cooldowns.seal && ember >= 40) {
+      const enemy = chosen?.hp > 0 && !chosen.sealed ? chosen : nearestEnemy(at, 6, reference);
+      if (!enemy || enemy.name === 'keeper' || distance(at, enemy) > 6 || !lit(at, enemy)) {
+        tell('封界需要 6 单位内可见的普通敌人或精英。');
+        return;
+      }
+      begin('seal', direction(at, enemy, forward), { enemy });
+      action.guide = fx.marker(enemy, 'seal');
+    } else if (name === 'heal' && canHeal()) begin('heal', forward);
+  }
+
+  function strikeEnemy(enemy, damage, kind, at = enemy) {
+    const dealt = Math.min(enemy.hp, damage);
+    enemy.hp -= dealt;
+    enemy.flash = 9;
+    fx.floater(at, enemy.type.height + 0.12, kind === 'guard' ? '格挡 ' + dealt : dealt, kind);
+    fx.burst(at, kind === 'guard' ? fx.colors.guard : kind === 'critical' ? fx.colors.fold : fx.colors.slash,
+      enemy.type.height * 0.55, kind === 'critical' ? 12 : 7);
+    if (enemy.hp <= 0) defeat(enemy);
+  }
+
+  function dealAttack(move, at) {
+    const { name, anchor, cost } = move;
+    if (anchor && (rift !== anchor || distance(at, anchor) > 8)) { tell('裂口已关闭或超出距离。'); return; }
+    const origin = name === 'blade' ? anchor : at;
+    const forward = name === 'seam' ? direction(at, anchor, move.attackFacing) : move.attackFacing;
+    const shape = attackShape(name, at, anchor);
+    const folded = name === 'blade' || name === 'seam';
+    const color = folded || progress.equipped === 'reach' && name === 'sweep' ? fx.colors.fold : fx.colors.slash;
+    if (name !== 'basic') fx.flash(origin, forward, shape, color);
+    ember -= cost;
+    let hits = 0, backHits = 0;
+    for (const enemy of liveEnemies()) {
+      const weak = enemy.name === 'keeper' && enemy.exposed > 0 && along(enemy, enemy.face, 0.95);
+      const hitsWeak = weak && overlaps(origin, forward, shape, weak, 0.31) && clearSight(origin, weak);
+      if (!hitsWeak && (!overlaps(origin, forward, shape, enemy, enemy.type.body) || !clearSight(origin, enemy))) continue;
+      const side = dot(direction(enemy, origin), enemy.face);
+      const guarded = enemy.name === 'guard' && enemy.exposed === 0 && side > 0.5;
+      const back = name === 'blade' && side <= -0.5;
+      const normal = { basic: items[inventory.equippedWeapon].attack, sweep: 30, blade: back ? 27 : 22, seam: 27 }[name];
+      const damage = guarded ? 5 : hitsWeak ? Math.round(normal * 1.4) : normal;
+      strikeEnemy(enemy, damage, guarded ? 'guard' : hitsWeak || back ? 'critical' : 'hit', hitsWeak ? weak : enemy);
+      if (guarded) continue;
+      hits++;
+      if (back) backHits++;
+      if (enemy.name === 'stalker' && enemy.hp > 0 && !enemy.staggered &&
+        (!enemy.windup || enemy.windup.beats[0].time - enemy.windup.frame > 6)) {
+        clearWindup(enemy);
+        enemy.wait = Math.max(enemy.wait, 8);
+        enemy.staggered = true;
+      }
+    }
+    if (name === 'basic' && hits) addEmber(10);
+    if (progress.equipped === 'gather') {
+      const refund = name === 'sweep' && hits >= 3 ? 20 : name === 'seam' && hits >= 3 ? 15
+        : name === 'blade' && (backHits || hits >= 2) ? 10 : 0;
+      if (refund) {
+        addEmber(refund);
+        fx.floater(at, world.heroHeight * 0.75, '+' + refund + ' 余火', 'critical');
+      }
+    }
+    if (name === 'blade') rift.used = true;
+    if (name === 'seam') dismissRift();
+  }
+
+  function perform(move) {
+    if (move.guide) { fx.dispose(move.guide); move.guide = null; }
+    const at = point();
+    if (move.cost !== undefined) { dealAttack(move, at); return; }
+    if (move.name === 'heal') {
+      if (!canHeal()) return;
+      const healed = Math.min(items[healingPotion].heal, hero.maxHp - hero.hp);
+      inventory.quantities[healingPotion]--;
+      hero.hp += healed;
+      persist();
+      fx.floater(at, world.heroHeight, '+' + healed, 'heal');
+      fx.pulse(at, fx.colors.heal);
+      return;
+    }
+    if (move.name === 'blink' || move.name === 'return') {
+      const returning = move.name === 'return';
+      const dest = returning ? rift === move.anchor && distance(at, rift) <= 6 && clearSight(at, rift) && spaceFree(rift) && rift
+        : teleportLimit(at, move.facing, move.length);
+      if (!dest) { tell('位移落点已失效。'); return; }
+      setPosition(dest);
+      fx.burst(at, fx.colors.fold);
+      fx.pulse(at);
+      fx.pulse(dest);
+      if (returning) dismissRift();
+      else {
+        rift = { ...at, until: tick + 240, marker: fx.marker(at), used: false };
+        cooldowns.blink = tick + moveCooldown.blink;
+      }
+      return;
+    }
+    if (move.name === 'swap') {
+      const spear = move.spear;
+      if (!projectiles.includes(spear) || distance(at, spear) > 7 || !lit(at, spear) || !spaceFree(spear)) {
+        tell('敌矛已离开可交换范围。');
+        return;
+      }
+      setPosition(spear);
+      spear.x = at.x; spear.z = at.z;
+      spear.mesh.position.set(at.x, spear.height, at.z);
+      ember -= 15;
+      cooldowns.swap = tick + moveCooldown.swap;
+      fx.burst(at); fx.burst(point()); fx.pulse(at); fx.pulse(point());
+      return;
+    }
+    const enemy = move.enemy;
+    if (!enemy?.hp || enemy.sealed || distance(at, enemy) > 6 || !lit(at, enemy)) {
+      tell('封界目标已离开范围。');
+      return;
+    }
+    clearWindup(enemy);
+    enemy.charge = null;
+    enemy.sealed = true;
+    enemy.figure.visible = false;
+    fx.burst(enemy);
+    sealed = { enemy, marker: fx.marker(enemy, 'seal'), until: tick + (enemy.name === 'elite' ? 60 : 120) };
+    ember -= 40;
+    cooldowns.seal = tick + moveCooldown.seal;
+  }
+
+  function takeDamage(amount, source) {
+    if (protection > tick || gameOver) return;
+    const damage = Math.min(hero.hp, amount);
+    hero.hp -= damage;
+    protection = tick + 21;
+    const at = point();
+    fx.floater(at, world.heroHeight + 0.08, '−' + damage, 'hurt');
+    fx.burst(at, fx.colors.danger, 0.95);
+    const bodyFacing = action?.facing ?? direction(at, source, world.facingWorld);
+    reaction = { name: hero.hp ? 'hurt' : 'fall', frame: 0, facing: bodyFacing };
+    if (hero.hp > 0) return;
+    cancelAction();
+    gameOver = true;
+    target = queued = deferredClick = null;
+    world.stopWalking();
+    tell(touchControls ? '鹤允倒下了。点「起身」回本层起点。' : '鹤允倒下了。按 E 回本层起点。');
+  }
+
+  function throwSpear(enemy, pending) {
+    const { facing } = pending;
+    const mesh = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.77, 5),
+      new THREE.MeshBasicMaterial({ color: 0xfbbc82, toneMapped: false }));
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(facing.x, 0, facing.z));
+    const start = along(enemy, facing, 0.38);
+    const height = 0.8;
+    mesh.position.set(start.x, height, start.z);
+    actors.add(mesh);
+    projectiles.push({ ...start, facing, height, mesh, left: 37, damage: enemy.type.damage });
+    fx.burst(start, fx.colors.danger, height, 4);
+  }
+
+  function updateProjectiles(player) {
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      const spear = projectiles[i];
+      const end = along(spear, spear.facing, 0.2);
+      const clear = !map.isBlocked(end.x, end.z, 0.1);
+      const hit = clear && segmentDistance(player, spear, end) <= heroRadius + 0.12 && clearSight(spear, player);
+      spear.left--;
+      if (hit) takeDamage(spear.damage, spear);
+      if (!clear || hit || spear.left <= 0) {
+        if (!clear) fx.burst(spear, fx.colors.danger, spear.height, 4);
+        fx.dispose(spear.mesh);
+        projectiles.splice(i, 1);
+      } else {
+        spear.x = end.x; spear.z = end.z;
+        spear.mesh.position.set(end.x, spear.height, end.z);
+        spear.mesh.visible = lit(player, spear);
+      }
+    }
+  }
+
+  function nextEnemyMove(enemy) {
+    const { type } = enemy;
+    if (enemy.name !== 'keeper') return { kind: enemy.name, recover: type.recover,
+      beats: [{ time: type.windup, shape: type, damage: type.damage }] };
+    const secondPhase = enemy.hp <= type.hp / 2;
+    if (secondPhase && (!enemy.secondPhase || enemy.phaseStep % 3 === 2)) {
+      return { kind: 'double', recover: 75, beats: [
+        { time: 56, shape: { radius: 2.6 }, damage: 18 }, { time: 89, shape: { radius: 4.6, inner: 2.2 }, damage: 18 },
+      ] };
+    }
+    if (secondPhase ? enemy.phaseStep % 3 === 1 : enemy.turns % 2 === 1) {
+      return { kind: 'ring', recover: 72, beats: [{ time: 58, shape: { radius: 3.25 }, damage: 20 }] };
+    }
+    return { kind: 'keeper', recover: 48, beats: [{ time: 43, shape: type, damage: 16 }] };
+  }
+
+  function mayAttack(enemy, move) {
+    const { pack } = enemy;
+    const pending = pack.enemies.filter(foe => foe.windup || foe.charge);
+    if (enemy.name === 'stalker') {
+      if (tick - pack.lastLight < 12 || pending.some(foe => foe.name === 'keeper')) return false;
+      return true;
+    }
+    const major = pending.filter(foe => foe.name !== 'stalker');
+    if (major.length >= 2) return false;
+    return major.every(foe => !foe.charge && foe.windup.beats.every(other => other.done ||
+      move.beats.every(beat => Math.abs(beat.time - (other.time - foe.windup.frame)) >= 21)));
+  }
+
+  function startEnemyMove(enemy, move, player) {
+    const facing = direction(enemy, player, enemy.face);
+    enemy.face = facing;
+    enemy.turns++;
+    if (enemy.secondPhase) enemy.phaseStep++;
+    if (enemy.name === 'stalker') enemy.pack.lastLight = tick;
+    const origin = { x: enemy.x, z: enemy.z };
+    enemy.windup = { ...move, origin, facing, frame: 0, beats: move.beats.map(beat => ({ ...beat,
+      preview: fx.groundShape(origin, facing, beat.shape, fx.colors.danger, 0.14), done: false,
+    })) };
+  }
+
+  function resolveEnemyMove(enemy, pending, beat, player) {
+    fx.dispose(beat.preview);
+    fx.flash(pending.origin, pending.facing, beat.shape, fx.colors.danger);
+    if (pending.kind === 'slinger') { throwSpear(enemy, pending); return; }
+    if (pending.kind === 'charger') { enemy.charge = { frames: 12, hit: false }; return; }
+    if (overlaps(pending.origin, pending.facing, beat.shape, player, heroRadius) && clearSight(pending.origin, player)) {
+      takeDamage(beat.damage, pending.origin);
+    }
+  }
+
+  function finishEnemyMove(enemy, pending) {
+    enemy.windup = null;
+    enemy.wait = pending.recover;
+    if (enemy.name === 'guard' || pending.kind === 'ring' || pending.kind === 'double') enemy.exposed = pending.recover;
+    if (pending.kind === 'double' && !enemy.secondPhase && enemy.hp) {
+      enemy.secondPhase = true;
+      enemy.phaseStep = 0;
+      if (progress.ironWedge === 'installed') tell('铁楔卡住了钟绳。');
+      else {
+        spawn(enemy.pack, ['stalker', -3.2, 2.35]);
+        spawn(enemy.pack, ['stalker', 3.2, 2.35]);
+        tell('钟声引来了两名余烬徘徊者。');
+      }
+    }
+  }
+
+  function updateEnemy(enemy, player) {
     const { pack, type } = enemy;
     const d = distance(enemy, player);
     const engaged = distance(pack, player) < (pack.leash ?? 11);
-    const lit = inLantern(player, enemy);
-    const visible = engaged && (dungeon ? lit : map.canWalkSegment(enemy, player));
-    enemy.figure.visible = lit;
-    enemy.flashes = Math.max(0, enemy.flashes - dt);
-    enemy.wait = Math.max(0, enemy.wait - dt);
-    const pending = enemy.windup;
-    if (pending) {
-      pending.mesh.visible = lit;
-      pending.time -= dt;
-      pending.mesh.material.opacity = 0.27 + 0.29 * (1 - pending.time / pending.duration);
-      if (pending.time <= 0) {
-        dispose(pending.mesh);
-        enemy.windup = null;
-        flash(enemy, pending.facing, pending.shape, shapeColor.danger);
-        if (contains(enemy, pending.facing, pending.shape, player) && map.canWalkSegment(enemy, player)) {
-          hero.hp = Math.max(0, hero.hp - type.damage);
-          if (!hero.hp) {
-            gameOver = true;
-            target = null;
-            world.stopWalking();
-            tell('鹤允倒下了。起身后会回到本区起点。');
-          }
-        }
-        if (type.charge) {
-          moveEnemy(enemy, pending.facing.x * 3.5, pending.facing.z * 3.5);
-        }
-        enemy.wait = type.width ? 1.37 : 1.08;
+    const visible = lit(player, enemy);
+    enemy.wait = Math.max(0, enemy.wait - 1);
+    enemy.exposed = Math.max(0, enemy.exposed - 1);
+    enemy.flash = Math.max(0, enemy.flash - 1);
+    if (enemy.windup) {
+      const pending = enemy.windup;
+      pending.frame++;
+      for (const beat of pending.beats) {
+        if (beat.done) continue;
+        beat.preview.visible = visible || lit(player, pending.origin);
+        fx.strength(beat.preview, 0.13 + 0.38 * (pending.frame / beat.time) ** 2);
+        if (pending.frame < beat.time) continue;
+        beat.done = true;
+        resolveEnemyMove(enemy, pending, beat, player);
       }
-    } else {
-      const range = enemy.name === 'keeper' && enemy.turns % 2 === 1 ? 3.25 : type.range;
-      if (visible && d <= range && enemy.wait === 0) {
-        enemy.face = direction(enemy, player, enemy.face);
-        const shape = enemy.name === 'keeper' && enemy.turns++ % 2 === 1 ? { radius: range } : type;
-        const windup = shape.radius ? 0.97 : type.windup;
-        enemy.windup = { facing: enemy.face, shape, time: windup, duration: windup,
-          mesh: indicator(enemy, enemy.face, shape, shapeColor.danger, 0.27) };
-      } else if ((engaged && d > (type.width ? type.range * 0.83 : type.range * 0.77))
-          || (!engaged && distance(enemy, enemy.home) > 0.08)) {
-        const destination = engaged ? player : enemy.home;
-        enemy.face = direction(enemy, destination, enemy.face);
-        let dx = enemy.face.x, dz = enemy.face.z;
-        if (engaged) {
-          for (const other of pack.enemies) {
-            const gap = distance(enemy, other);
-            if (other === enemy || other.hp <= 0 || gap < 0.001 || gap >= 0.83) continue;
-            dx += (enemy.x - other.x) / gap * 0.68;
-            dz += (enemy.z - other.z) / gap * 0.68;
-          }
-        }
-        moveEnemy(enemy, dx * type.speed * dt, dz * type.speed * dt);
+      if (pending.beats.every(beat => beat.done)) finishEnemyMove(enemy, pending);
+      return;
+    }
+    if (enemy.charge) {
+      const charge = enemy.charge;
+      const speed = type.range / 12;
+      const end = along(enemy, enemy.face, speed);
+      const previous = { x: enemy.x, z: enemy.z };
+      const next = trace(previous, end, p => !map.isBlocked(p.x, p.z, 0.3) && distance(pack, p) <= (pack.leash ?? 11), 0.13);
+      enemy.x = next.x; enemy.z = next.z;
+      if (!charge.hit && segmentDistance(player, previous, next) <= type.width + heroRadius && clearSight(previous, player)) {
+        charge.hit = true;
+        takeDamage(type.damage, previous);
+      }
+      if (--charge.frames === 0 || distance(next, end) > 0.001) enemy.charge = null;
+      if (!enemy.charge) enemy.wait = type.recover;
+      return;
+    }
+    const move = nextEnemyMove(enemy);
+    const range = move.beats[0].shape.radius ?? type.range;
+    if (engaged && visible && d <= range && enemy.wait === 0 && mayAttack(enemy, move)) {
+      startEnemyMove(enemy, move, player);
+      return;
+    }
+    if (enemy.wait > 0 && enemy.turns > 0 && engaged || engaged && d <= range * 0.76) return;
+    const destination = engaged ? player : enemy.home;
+    const remaining = distance(enemy, destination);
+    if (remaining < 0.07) return;
+    enemy.face = direction(enemy, destination, enemy.face);
+    const steer = { ...enemy.face };
+    if (engaged) for (const other of pack.enemies) {
+      const gap = distance(enemy, other);
+      const combined = (type.body + other.type.body) * 1.08;
+      if (other !== enemy && other.hp > 0 && !other.sealed && gap < combined && gap > 0.01) {
+        const away = direction(other, enemy);
+        const weight = (1 - gap / combined) * 1.5;
+        steer.x += away.x * weight;
+        steer.z += away.z * weight;
       }
     }
-    enemy.figure.position.set(enemy.x, 0, enemy.z);
-    enemy.figure.rotation.y = Math.atan2(-enemy.face.x, -enemy.face.z);
-    enemy.body.material.emissiveIntensity = enemy.flashes ? 2 : enemy.windup ? 0.85 : 0.24;
-    enemy.halo.material.opacity = target === enemy ? 1 : 0.45;
+    const scale = type.speed * frameTime / Math.max(1, Math.hypot(steer.x, steer.z));
+    const position = map.move(enemy.x, enemy.z, steer.x * scale, steer.z * scale);
+    if (distance(position, player) < heroRadius + type.body * 0.82 && distance(position, player) < d) return;
+    if (distance(pack, position) <= (pack.leash ?? 11)) {
+      enemy.x = position.x; enemy.z = position.z;
+    }
   }
 
-  function reset(spawn = layout.spawn) {
-    for (const child of [...root.children]) dispose(child);
-    drops.length = effects.length = 0;
-    packs = encounterData.map(entry => ({ ...entry, started: false, done: false, enemies: [] }));
+  const heroBox = radiusRing(heroRadius, 0x93f0da);
+  const core = radiusRing(0.31, 0xffe0a0, 0.105);
+  const cameraDirection = new THREE.Vector3();
+  scene.add(heroBox, core);
+
+  function renderActors(player, dt) {
+    heroBox.visible = hitboxes;
+    heroBox.position.x = player.x; heroBox.position.z = player.z;
+    core.visible = false;
+    world.getCamera().getWorldDirection(cameraDirection);
+    const cameraYaw = Math.atan2(-cameraDirection.x, -cameraDirection.z);
+    for (const pack of packs) for (const enemy of pack.enemies) {
+      const { figure, model } = enemy;
+      if (!figure.parent || enemy.sealed) continue;
+      if (!enemy.hp) {
+        enemy.fall += dt;
+        if (enemy.fall > 0.34) { fx.dispose(figure); continue; }
+        figure.scale.setScalar(Math.max(0.03, 1 - enemy.fall * 2.7));
+      }
+      figure.visible = lit(player, enemy);
+      figure.position.set(enemy.x, 0, enemy.z);
+      const windup = enemy.windup;
+      const facing = windup ? enemy.face : enemy.moveFacing ?? enemy.face;
+      const angle = world.screenAngle(facing);
+      const t = windup ? windup.frame / windup.beats.at(-1).time : 0;
+      const frame = windup ? Math.min(3, Math.floor(t * 4)) : Math.floor(enemy.walkMs / model.frameMs) % 4;
+      const flash = enemy.flash ? 0.39 * enemy.flash / 9 : windup ? 0.19 * t : 0;
+      const preCompress = windup ? (enemy.name === 'keeper' && windup.kind !== 'keeper' ? -0.14 : 0.12) * Math.sin(t * 2.7) : 0;
+      models.draw(model, facing, cameraYaw, angle, frame, preCompress, flash);
+      enemy.selection.visible = selected === enemy;
+      enemy.hitbox.visible = hitboxes;
+      if (enemy.name === 'keeper' && enemy.exposed > 0 && figure.visible) {
+        const weak = along(enemy, enemy.face, 0.95);
+        core.visible = true;
+        core.position.x = weak.x; core.position.z = weak.z;
+        core.material.opacity = 0.5 + 0.35 * Math.sin(tick / 5) ** 2;
+      }
+    }
+  }
+
+  function returnSealed(player) {
+    const { enemy, marker } = sealed;
+    const place = at => !map.isBlocked(at.x, at.z, 0.32) && clearSight(enemy, at) &&
+      distance(at, player) > heroRadius + enemy.type.body && spaceFree(at, enemy);
+    let landing = place(enemy) ? { x: enemy.x, z: enemy.z } : null;
+    for (let i = 1; i <= 8 && !landing; i++) for (let angle = 0; angle < 12 && !landing; angle++) {
+      const rad = angle * Math.PI / 6;
+      const at = offset(enemy, Math.cos(rad) * i * 0.34, Math.sin(rad) * i * 0.34);
+      if (place(at)) landing = at;
+    }
+    if (!landing) return;
+    Object.assign(enemy, landing);
+    enemy.sealed = false;
+    enemy.wait = 33;
+    fx.dispose(marker);
+    fx.burst(enemy); fx.pulse(enemy);
+    sealed = null;
+  }
+
+  function tickCombat() {
+    tick++;
+    if (reaction) {
+      reaction.frame = Math.min(reaction.frame + 1, HeyunActions[reaction.name].end - 1);
+      if (!gameOver && reaction.frame >= HeyunActions.hurt.end - 1) reaction = null;
+    }
+    if (gameOver) return;
+    if (rift && tick >= rift.until) dismissRift();
+    if (action) {
+      action.frame++;
+      const clip = HeyunActions[action.name];
+      if (action.frame === clip.effect) perform(action);
+      if (action.frame >= clip.end) {
+        cancelAction();
+        const next = queued;
+        queued = null;
+        if (next) request(next.name, next.reference, next.chosen);
+        else if (deferredClick) {
+          const click = deferredClick;
+          deferredClick = null;
+          if (click.enemy?.hp > 0 && !click.enemy.sealed) target = selected = click.enemy;
+          else if (click.at) world.walkTo(click.at, true);
+        }
+      }
+    }
+    const player = point();
+    if (sealed && tick >= sealed.until) returnSealed(player);
+    for (const pack of packs) {
+      if (!pack.started && distance(player, pack) < (pack.wakeRange ?? 9.3) && clearSight(player, pack)) {
+        pack.started = true;
+        for (const entry of pack.roster) spawn(pack, entry);
+      } else if (pack.reinforcement && !pack.secondStarted && tick >= pack.reinforcement) {
+        pack.secondStarted = true;
+        for (const entry of pack.secondWave) spawn(pack, entry);
+      }
+    }
+    if (target && !action) {
+      if (target.sealed || !target.hp) target = null;
+      else if (distance(player, target) <= 2.22 + target.type.body && clearSight(player, target)) request('basic', null, target);
+      else world.walkTo(target);
+    }
+    for (const enemy of liveEnemies()) {
+      if (gameOver) break;
+      const { x, z, charge } = enemy;
+      updateEnemy(enemy, player);
+      const dx = enemy.x - x, dz = enemy.z - z;
+      if (Math.hypot(dx, dz) > 0.0001) {
+        enemy.moveFacing = { x: dx, z: dz };
+        enemy.walkMs = (enemy.walkMs + frameTime * (charge ? 1800 : 1000)) % (enemy.model.frameMs * 4);
+      } else {
+        enemy.moveFacing = null;
+        enemy.walkMs = 0;
+      }
+    }
+    if (!gameOver) updateProjectiles(player);
+  }
+
+  function reset(start = layout.spawn) {
+    for (const child of [...actors.children]) fx.dispose(child);
+    fx.reset();
+    drops.length = projectiles.length = 0;
+    packs = encounterData.map(entry => ({ ...entry, started: false, done: false, lastLight: -12, enemies: [] }));
     for (const pickup of layout.relicPickups ?? []) {
       if (!progress.owned.includes(pickup.id)) addDrop(pickup, 'relic', pickup.id);
     }
-    target = attack = null;
-    ember = 4;
-    salves = 1;
-    cooldown = 0;
+    for (const pickup of layout.itemPickups ?? []) {
+      if (!inventory.collected.includes(pickup.id)) addDrop(pickup, 'item', pickup.id);
+    }
+    if (rope && progress.ironWedge === 'owned') rope.marker = fx.marker(rope, 'seal');
+    target = selected = aim = action = queued = deferredClick = reaction = rift = sealed = null;
+    nextDaggerForm = 0;
+    ember = practice ? 60 : 30;
+    tick = accumulator = protection = 0;
+    cooldowns.blink = cooldowns.swap = cooldowns.seal = 0;
+    if (practice) inventory.quantities[healingPotion] = Math.max(1, inventory.quantities[healingPotion]);
     ended = gameOver = readStory = false;
     world.stopWalking();
-    hero.x = spawn.x;
-    hero.y = spawn.z;
+    setPosition(start);
     hero.hp = hero.maxHp;
-    tell(dungeon ? layout.title : well ? map.memory.challenge :
-      '守营人说，两个渡工进礼拜堂送货后失踪了。沿火把去找他们。');
+    tell(practice ? (touchControls ? '战斗练习 · 打开「圣器」选择专精' : '战斗练习 · H 显示碰撞圈 · I 选择专精') :
+      floor ? layout.title : well ? map.memory.challenge :
+      '守营人说，两个渡工进墓堂送货后失踪了。沿火把去找他们。');
   }
+
   function collect(drop) {
-    dispose(drop.mesh);
+    if (drop.kind === 'item') {
+      const item = items[drop.item];
+      const total = inventory.quantities[drop.item] + drop.count;
+      if (total > item.stack) { tell('「' + item.name + '」已达到携带上限。'); return; }
+      inventory.quantities[drop.item] = total;
+      inventory.collected.push(drop.id);
+      tell('拾取了「' + item.name + '」×' + drop.count + (touchControls ? '。打开「背包」查看。' : '。按 B 查看背包。'));
+    }
+    fx.dispose(drop.mesh);
     drops.splice(drops.indexOf(drop), 1);
-    const { id } = drop;
-    if (drop.kind === 'fragment') progress.fragments[id] = Math.min(fragmentsToUnlock, progress.fragments[id] + 1);
-    const unlock = !progress.owned.includes(id) && (drop.kind === 'relic' || progress.fragments[id] >= fragmentsToUnlock);
-    if (unlock) {
-      progress.owned.push(id);
-      tell('拾取了「' + relics[id].name + '」。打开圣器面板换装。');
-    } else {
-      tell('拾取了「' + relics[id].name + '」的记忆碎片。进度 ' + progress.fragments[id] + ' / ' + fragmentsToUnlock + '。');
+    if (drop.kind === 'wedge') {
+      progress.ironWedge = 'owned';
+      tell('取得铁楔。在无声钟骸房间外的钟绳处使用。');
+    } else if (drop.kind !== 'item') {
+      const { id } = drop;
+      if (drop.kind === 'fragment') progress.fragments[id] = Math.min(fragmentsToUnlock, progress.fragments[id] + 1);
+      const unlock = !progress.owned.includes(id) && (drop.kind === 'relic' || progress.fragments[id] >= fragmentsToUnlock);
+      if (unlock) {
+        progress.owned.push(id);
+        tell('拾取了「' + relics[id].name + (touchControls ? '」。打开「圣器」换装。' : '」。按 I 换装。'));
+      } else tell('拾取了「' + relics[id].name + '」的记忆碎片 ' + progress.fragments[id] + ' / ' + fragmentsToUnlock + '。');
     }
-    persist();
+    fx.burst(drop); fx.pulse(drop); persist();
   }
-  function heal() {
-    if (!gameOver && !dialog.open && salves > 0 && hero.hp < hero.maxHp) {
-      salves--;
-      hero.hp = Math.min(hero.maxHp, hero.hp + 44);
-      tell('使用药剂，恢复生命。');
-    }
+
+  const keeperAnchor = encounterData.find(pack => pack.rule === 'keeper');
+  const rope = keeperAnchor && [offset(keeperAnchor, 0, -8), offset(keeperAnchor, -8, 0),
+    offset(keeperAnchor, 8, 0), offset(keeperAnchor, 0, 8)].find(at => !map.isBlocked(at.x, at.z));
+  let checkpoint = layout.spawn;
+  if (practice) {
+    const arena = encounterData[2];
+    const candidates = [offset(arena, 0, -8), offset(arena, -8, 0), offset(arena, 8, 0), offset(arena, 0, 8), offset(arena, 0, -6.3)];
+    checkpoint = candidates.find(p => !map.isBlocked(p.x, p.z) && clearSight(p, arena)) ?? layout.spawn;
   }
+
+  function pickupLabel(drop) {
+    if (drop.kind === 'item') return '拾取' + items[drop.item].name;
+    if (drop.kind === 'wedge') return '拾取铁楔';
+    return '拾取' + relics[drop.id].name + (drop.kind === 'fragment' ? '的碎片' : '');
+  }
+
+  const homes = world.ashWorld?.homes ? mountTentHomes(world, map) : null;
   function nearbyAction(player) {
-    if (gameOver) return { label: '起身', run: reset };
-    const near = spot => spot && distance(player, spot) <= spot.radius && map.canWalkSegment(player, spot);
-    const drop = drops.filter(item => distance(player, item) <= 2.1 && map.canWalkSegment(player, item))
+    if (gameOver) return { label: '起身', run: () => reset(checkpoint) };
+    if (map.activeTent) return homes.leaveAction;
+    const near = spot => spot && distance(player, spot) <= spot.radius && clearSight(player, spot);
+    // The tent collider stops the player at the canvas. Accept E along the
+    // reachable perimeter as well as directly on the front step.
+    const tent = homes && layout.tents.find(t => {
+      const dx = Math.max(0, Math.abs(player.x - t.x) - t.width / 2);
+      const dz = Math.max(0, Math.abs(player.z - t.z) - t.depth / 2);
+      return Math.hypot(dx, dz) <= 1.55;
+    });
+    const enter = tent && { label: '进入' + tent.name, run: () => homes.enter(tent) };
+    if (tent && distance(player, map.tentDoor(tent)) <= 1.55) return enter;
+    const drop = drops.filter(item => distance(player, item) <= 2.1 && clearSight(player, item))
       .sort((a, b) => distance(player, a) - distance(player, b))[0];
-    if (drop) {
-      const label = '拾取' + relics[drop.id].name + (drop.kind === 'fragment' ? '的碎片' : '');
-      return { label, run: () => collect(drop) };
-    }
-    if (dungeon) {
+    if (drop) return { label: pickupLabel(drop), run: () => collect(drop) };
+    if (enter) return enter;
+    if (floor) {
       if (near(layout.entrance)) return { label: layout.entrance.name, run: () => location.assign(layout.backUrl) };
-      if (near(layout.exit)) return { label: layout.exit.name, run: () => location.assign(layout.nextUrl) };
+      if (near(layout.exit)) {
+        const gate = floor === 1 ? progress.firstEncounterCleared : floor === 3 ? progress.keeperCleared : true;
+        if (!gate) return { label: '楼梯封闭', run: () => tell(floor === 1 ? '清理祭坛墓廊后开放楼梯。' : '击败无声钟骸后开放楼梯。') };
+        return { label: layout.exit.name, run: () => location.assign(layout.nextUrl) };
+      }
+      if (rope && progress.ironWedge === 'owned' && near({ ...rope, radius: 2.8 })) {
+        return { label: '把铁楔卡进钟绳', run() {
+          progress.ironWedge = 'installed';
+          persist();
+          if (rope.marker) fx.dispose(rope.marker);
+          fx.pulse(rope);
+          tell('钟绳被铁楔卡住了。');
+        } };
+      }
       const story = layout.storySpot;
-      if (near(story)) return { label: story.label, run() { readStory = true; tell(story.text); noticeTime = 12; } };
+      if (near(story)) return { label: story.label, run() {
+        readStory = true;
+        if (floor === 40) { progress.chapterCleared = true; persist(); }
+        tell(story.text);
+        noticeTime = 12;
+      } };
       return null;
     }
+    if (near(layout.spirit && { ...layout.spirit, radius: 2.05 })) return {
+      label: '与守夜人交谈', run: () => tell('守夜人轻声问：“你也听见钟声了吗？”'),
+    };
     if (near(layout.exit)) {
-      return well
-        ? { label: '离开井下', run: () => location.assign('index.html') }
-        : { label: '进入地牢第 1 层', run: () => location.assign('index.html?floor=1') };
+      return well ? { label: '离开井下', run: () => location.assign('index.html') } :
+        { label: '进入地牢第 1 层', run: () => location.assign('index.html?floor=1') };
     }
-    if (well) return null;
-    if (distance(player, camp) <= 4.5 && !liveEnemies().some(enemy => distance(player, enemy) < 7)) {
-      if (hero.hp < hero.maxHp || salves < 1 || ember < 4) {
-        return { label: '补给', run() { hero.hp = hero.maxHp; salves = 1; ember = maxEmber; tell('营地补给已恢复。'); } };
-      }
-      if (packs.some(pack => pack.done)) return { label: '重整出发', run: reset };
+    if (!well && distance(player, camp) <= 4.5 &&
+        (hero.hp < hero.maxHp || !inventory.quantities[healingPotion] || ember < maxEmber)) {
+      return { label: '补给', run() {
+        hero.hp = hero.maxHp;
+        if (!inventory.quantities[healingPotion]) {
+          inventory.quantities[healingPotion] = 1;
+          persist();
+        }
+        ember = maxEmber;
+        fx.pulse(player, fx.colors.heal);
+        tell('营地补给已恢复。');
+      } };
     }
     return null;
   }
+
   function interact() {
-    if (dialog.open) return;
-    const action = nearbyAction(point());
-    if (!action) return;
+    if (modalOpen() || action) return;
+    const interaction = nearbyAction(point());
+    if (!interaction) return;
     target = null;
     world.stopWalking();
-    action.run();
+    interaction.run();
   }
-  function renderRelics() {
-    choices.replaceChildren();
-    for (const id of [null, ...Object.keys(relics)]) {
-      const button = document.createElement('button');
-      const title = document.createElement('strong');
-      const detail = document.createElement('span');
-      const owned = id === null || progress.owned.includes(id);
-      title.textContent = (id === null ? '默认横扫' : relics[id].name) + (progress.equipped === id ? '（已装备）' : '');
-      detail.textContent = id === null ? '横扫近身扇形区域。' : relics[id].effect;
-      if (!owned) detail.textContent += ' 尚未取得。记忆碎片 ' + progress.fragments[id] + ' / ' + fragmentsToUnlock + '。';
-      button.disabled = !owned;
-      button.type = 'button';
-      button.setAttribute('aria-pressed', String(progress.equipped === id));
-      button.append(title, detail);
-      button.addEventListener('click', () => {
-        progress.equipped = id;
-        tell(id === null ? '已恢复默认横扫。' : '已装备「' + relics[id].name + '」。');
-        persist();
-        dialog.close();
-      });
-      choices.append(button);
-    }
+
+  function choice(title, detail, enabled, equipped, select) {
+    const button = document.createElement('button');
+    const label = document.createElement('strong');
+    const description = document.createElement('span');
+    label.textContent = title;
+    description.textContent = detail;
+    button.type = 'button';
+    button.disabled = !enabled;
+    button.setAttribute('aria-pressed', String(equipped));
+    button.append(label, description);
+    button.addEventListener('click', () => { select(); persist(); dialog.close(); });
+    choices.append(button);
   }
+
   function showRelics() {
-    if (gameOver || dialog.open) return;
+    if (gameOver || modalOpen() || action) return;
+    if (gameActiveNear(point())) { tell('离开敌人附近后可以换装。'); return; }
     target = null;
     world.stopWalking();
-    renderRelics();
+    choices.replaceChildren();
+    if (foldUnlocked()) {
+      choice('折锋', '从裂口出刀。命中敌人背侧时伤害提高。', true, progress.foldSpecialty === 'blade', () => { progress.foldSpecialty = 'blade'; });
+      choice('合缝', '沿鹤允与裂口形成的直线出刀，生效后关闭裂口。', true, progress.foldSpecialty === 'seam', () => { progress.foldSpecialty = 'seam'; });
+    }
+    for (const id of [null, ...Object.keys(relics)]) {
+      const owned = practice || id === null || progress.owned.includes(id);
+      const effects = { gather: '合缝打中三个敌人返 15 余火。折锋打背或同时打中两个敌人返 10。',
+        reach: '合缝越过裂口延伸 1 单位。折锋刀弧扩至 2.3 单位。' };
+      const detail = id === null ? '保留当前招式的基础效果。' : foldUnlocked() ? effects[id] : relics[id].effect;
+      choice(id === null ? '空圣器槽' : relics[id].name,
+        owned ? detail : detail + ` 尚未取得 ${progress.fragments[id]} / ${fragmentsToUnlock}`,
+        owned, progress.equipped === id, () => { progress.equipped = id; });
+    }
     dialog.showModal();
   }
 
+  function toggleInventory() {
+    if (bag.open) { bag.close(); return; }
+    if (gameOver || modalOpen() || action) return;
+    target = null;
+    world.stopWalking();
+    bag.show();
+  }
+
   function clickEnemy(event) {
-    if (dialog.open || gameOver) return true;
+    if (gameOver || modalOpen()) return true;
     if (event.button !== 0) return false;
     const rect = canvas.getBoundingClientRect();
     pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
     const camera = world.getCamera();
     camera.updateMatrixWorld();
+    actors.updateMatrixWorld(true);
     ray.setFromCamera(pointer, camera);
-    root.updateMatrixWorld(true);
     const enemies = liveEnemies().filter(enemy => enemy.figure.visible);
-    const hit = ray.intersectObjects(enemies.flatMap(enemy => [enemy.body, enemy.mask]))[0];
-    const ground = world.pointAt(event.clientX, event.clientY);
-    target = hit?.object.userData.combatEnemy ?? (ground && enemies.find(enemy => distance(ground, enemy) <= 0.65));
+    const picked = ray.intersectObjects(enemies.map(enemy => enemy.pickBody))[0]?.object.userData.enemy;
+    const at = world.pointAt(event.clientX, event.clientY);
+    const enemy = picked ?? (at && enemies.find(enemy => distance(at, enemy) <= enemy.type.body + 0.19));
+    if (action) {
+      deferredClick = { enemy, at };
+      queued = null;
+      return true;
+    }
+    target = selected = enemy;
     if (target) world.stopWalking();
     return !!target;
   }
+
   canvas.addEventListener('pointermove', event => {
     if (event.pointerType === 'mouse') aim = world.pointAt(event.clientX, event.clientY);
   });
   canvas.addEventListener('pointerleave', () => { aim = null; });
-  document.getElementById('combat-basic').addEventListener('click', () => strike(false, target));
-  skillButton.addEventListener('click', () => strike(true, target));
-  healButton.addEventListener('click', heal);
+  function bindControl(button, name, aimed = false) {
+    let pointerStart;
+    function activate(reference) {
+      const chosen = name === 'blink' || name === 'swap' || name === 'seal' && reference ? null : selected;
+      request(name, reference, chosen);
+    }
+    button.addEventListener('pointerdown', event => {
+      if (!event.pointerType || event.pointerType === 'mouse' || pointerStart) return;
+      pointerStart = { x: event.clientX, y: event.clientY, id: event.pointerId };
+      button.setPointerCapture(event.pointerId);
+    });
+    function release(event) {
+      if (pointerStart?.id === event.pointerId) pointerStart = null;
+    }
+    button.addEventListener('pointercancel', release);
+    button.addEventListener('lostpointercapture', release);
+    button.addEventListener('pointerup', event => {
+      if (!pointerStart || pointerStart.id !== event.pointerId) return;
+      const dragged = Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 10;
+      release(event);
+      if (!aimed && !button.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+      const reference = aimed && dragged
+        ? world.pointAt(event.clientX, event.clientY) : null;
+      activate(reference);
+    });
+    button.addEventListener('click', event => {
+      if (event.pointerType === 'touch' || event.pointerType === 'pen' || event.sourceCapabilities?.firesTouchEvents) return;
+      activate(null);
+    });
+  }
+  bindControl(pick('combat-basic'), 'basic');
+  bindControl(skillButton, 'skill', true);
+  bindControl(blinkButton, 'blink', true);
+  bindControl(swapButton, 'swap', true);
+  bindControl(sealButton, 'seal', true);
+  bindControl(healButton, 'heal');
   interactButton.addEventListener('click', interact);
-  document.getElementById('combat-open-relics').addEventListener('click', showRelics);
+  pick('combat-open-relics').addEventListener('click', showRelics);
+  pick('combat-open-inventory').addEventListener('click', toggleInventory);
   addEventListener('keydown', event => {
     if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || dialog.open) return;
     if (event.target?.closest?.('input, textarea, select, [contenteditable]')) return;
-    const action = { KeyJ: () => strike(false, target), KeyQ: () => strike(true, target), KeyR: heal, KeyE: interact, KeyI: showRelics }[event.code];
-    if (action) {
+    if (event.code === 'KeyB') {
       event.preventDefault();
-      action();
+      toggleInventory();
+      return;
     }
+    if (bag.open) return;
+    const operations = {
+      KeyJ: () => request('basic', aim, selected), KeyQ: () => request('skill', aim, selected),
+      Space: () => request('blink', aim, null), KeyF: () => request('swap', aim, null),
+      KeyG: () => request('seal', aim, aim ? null : selected), KeyR: () => request('heal'),
+      KeyE: interact, KeyI: showRelics, KeyH: () => { hitboxes = !hitboxes; },
+    };
+    const operation = operations[event.code];
+    if (!operation || event.code === 'Space' && event.target?.matches?.('button')) return;
+    event.preventDefault();
+    operation();
   });
 
+  function text(node, value) { if (node.textContent !== value) node.textContent = value; }
+  function label(button, value) { text(button.firstChild, value + ' '); }
+  function cooldownLabel(button, name, base, enabled) {
+    const remaining = Math.max(0, cooldowns[name] - tick);
+    button.disabled = gameOver || !enabled || remaining > 0;
+    label(button, remaining ? `${base} ${Math.ceil(remaining / 60)}s` : base);
+  }
+
+  function updateHud(player) {
+    const boss = liveEnemies().find(enemy => enemy.name === 'keeper' && distance(player, enemy) < 12);
+    bossBar.hidden = !boss || gameOver;
+    if (boss) bossMeter.value = boss.hp;
+    text(objective, gameOver ? '在起点重新出发' : well ? ended ? '拾取碎片，返回绳梯' : '重演记忆 · ' + map.memory.name :
+      floor === 1 && !progress.firstEncounterCleared ? '清理祭坛墓廊，学会留隙' :
+        floor === 3 && !progress.keeperCleared ? '击败无声钟骸，打开下行楼梯' : floor ? layout.exit ? '寻找下行楼梯' :
+          readStory ? '已找到竹阳 · DEMO 结束' : '循封印找到竹阳' : '循火把去暮钟墓堂，从墓堂深处下到地牢');
+    text(message, noticeTime ? notice : '');
+    text(resources, `余火 ${ember} / ${maxEmber} · 药剂 ${inventory.quantities[healingPotion]}`);
+    const fold = foldUnlocked();
+    label(skillButton, fold ? progress.foldSpecialty === 'seam' ? '合缝' : '折锋' : progress.equipped === 'reach' ? '远斩' : '横扫');
+    skillButton.disabled = gameOver || ember < (fold && progress.foldSpecialty === 'seam' ? 30 : 20);
+    skillButton.dataset.ready = String(fold && !!rift && !skillButton.disabled && (!rift.used || progress.foldSpecialty === 'seam'));
+    blinkButton.hidden = !fold;
+    swapButton.hidden = !swapUnlocked;
+    sealButton.hidden = !sealUnlocked;
+    document.body.classList.toggle('combat-expanded', fold || swapUnlocked || sealUnlocked);
+    if (rift) { blinkButton.disabled = gameOver; label(blinkButton, '返回裂口'); }
+    else cooldownLabel(blinkButton, 'blink', '留隙', fold);
+    cooldownLabel(swapButton, 'swap', '错位', ember >= 15);
+    cooldownLabel(sealButton, 'seal', '封界', ember >= 40 && !sealed);
+    healButton.disabled = gameOver || !canHeal();
+    const next = nearbyAction(player);
+    interactButton.hidden = !next;
+    if (next) text(interactButton.firstChild, next.label);
+  }
+
   function update(dt, seconds) {
-    if (dialog.open) return;
+    actors.visible = !map.activeTent;
+    if (modalOpen()) return;
+    accumulator += dt;
+    while (accumulator + 1e-9 >= frameTime) {
+      accumulator -= frameTime;
+      tickCombat();
+    }
     const player = point();
-    cooldown = Math.max(0, cooldown - dt);
-    noticeTime = Math.max(0, noticeTime - dt);
-    if (!gameOver) {
-      if (attack && (attack.time -= dt) <= 0) resolveAttack();
-      for (const pack of packs) {
-        const wakeRange = pack.wakeRange ?? 9.3;
-        if (!pack.started && distance(player, pack) < wakeRange && map.canWalkSegment(player, pack)) {
-          pack.started = true;
-          for (const [name, x, z] of pack.roster) spawnEnemy(pack, name, place(pack, x, z));
-        }
-      }
-      if (target) {
-        if (distance(player, target) <= 2.22 && map.canWalkSegment(player, target)) {
-          world.stopWalking();
-          strike(false, target);
-        } else {
-          world.walkTo(target);
-        }
-      }
-      for (const enemy of liveEnemies()) {
-        if (gameOver) break;
-        updateEnemy(enemy, dt, player);
-      }
+    if (rift) {
+      const left = rift.until - tick;
+      rift.marker.scale.x = left < 30 ? 0.4 + left / 50 : 1;
+      rift.marker.children[1].material.opacity = left < 30 ? 0.4 + left / 50 : rift.used ? 0.52 : 1;
     }
-    for (let i = effects.length - 1; i >= 0; i--) {
-      const effect = effects[i];
-      effect.mesh.visible = inLantern(player, effect.origin);
-      effect.time -= dt;
-      effect.mesh.material.opacity = Math.max(0, effect.time / 0.32);
-      if (effect.time <= 0) {
-        dispose(effect.mesh);
-        effects.splice(i, 1);
-      }
-    }
+    renderActors(player, dt);
     for (const drop of drops) {
       drop.mesh.rotation.y = seconds * 2;
       drop.mesh.position.y = 0.54 + Math.sin(seconds * 4) * 0.12;
     }
-    const boss = liveEnemies().find(enemy => enemy.name === 'keeper' && distance(player, enemy) < 12);
-    bossBar.hidden = !boss || gameOver;
-    if (boss) {
-      bossMeter.max = boss.type.hp;
-      bossMeter.value = boss.hp;
-    }
-    let nextObjective = '循火把去断钟礼拜堂，从最里面的门下到地牢';
-    if (dungeon) nextObjective = layout.exit ? '寻找下行楼梯' : readStory ? '已找到竹阳 · DEMO 结束' : '循封印找到竹阳';
-    else if (well) nextObjective = ended ? '拾取碎片，返回绳梯' : '重演记忆 · ' + map.memory.name;
-    if (gameOver) nextObjective = '在起点重新出发';
-    if (objective.textContent !== nextObjective) objective.textContent = nextObjective;
-    const nextMessage = noticeTime ? notice : '';
-    if (message.textContent !== nextMessage) message.textContent = nextMessage;
-    const nextResources = '余火 ' + ember + ' / ' + maxEmber + ' · 药剂 ' + salves;
-    if (resources.textContent !== nextResources) resources.textContent = nextResources;
-    const skillLabel = progress.equipped === 'reach' ? '远斩 ' : '横扫 ';
-    if (skillButton.firstChild.textContent !== skillLabel) skillButton.firstChild.textContent = skillLabel;
-    skillButton.disabled = gameOver || ember < 2;
-    healButton.disabled = gameOver || !salves || hero.hp === hero.maxHp;
-    const action = nearbyAction(player);
-    interactButton.hidden = !action;
-    if (action && interactButton.firstChild.textContent !== action.label) interactButton.firstChild.textContent = action.label;
+    noticeTime = Math.max(0, noticeTime - dt);
+    fx.update(dt);
+    updateHud(player);
   }
 
-  reset(world.initialSpawn);
+  reset(practice ? checkpoint : world.initialSpawn);
   return {
-    update, clickEnemy,
+    update, clickEnemy, limitMovement,
     cancelTarget() { target = null; },
-    get movementLocked() { return gameOver || dialog.open; },
+    get combatFacing() { return (action ?? reaction)?.facing; },
+    get basicAttackFrame() { return action?.name === 'basic' ? action.frame : null; },
+    get daggerForm() { return action?.name === 'basic' ? action.form : nextDaggerForm; },
+    get movementLocked() { return gameOver || !!action || modalOpen() || !!homes?.editing; },
+    ...(practice && { inspect() { return { tick, ember, rift: rift && { x: rift.x, z: rift.z }, sealed: !!sealed,
+      spears: projectiles.map(spear => ({ x: spear.x, z: spear.z })), action: action?.name,
+      enemies: liveEnemies().map(enemy => ({ x: enemy.x, z: enemy.z, hp: enemy.hp, name: enemy.name,
+        facing: enemy.face, windup: enemy.windup?.kind, exposed: enemy.exposed, art: enemy.art,
+        direction: enemy.model.direction, frame: enemy.model.phase, moving: !!enemy.moveFacing })) }; } }),
   };
 }

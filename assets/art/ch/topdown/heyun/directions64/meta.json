@@ -5,14 +5,18 @@
   "angleConvention": "0 = south/screen down; 90 = east/screen right; 180 = north/screen up; 270 = west/screen left",
   "frameWidth": 186,
   "frameHeight": 300,
-  "textureWidth": 930,
+  "textureWidth": 1674,
   "textureHeight": 2400,
   "columns": [
     "idle",
     "walk-01",
     "walk-02",
     "walk-03",
-    "walk-04"
+    "walk-04",
+    "walk-05",
+    "walk-06",
+    "walk-07",
+    "walk-08"
   ],
   "pagePattern": "atlas-{page}.png",
   "directions": [

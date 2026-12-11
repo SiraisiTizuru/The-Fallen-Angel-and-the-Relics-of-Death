@@ -18,7 +18,6 @@
   <template id="game-shell">
     <canvas id="cv" aria-label="灰烬渡口游戏场景"></canvas>
     <div class="adventure-shade" aria-hidden="true"></div>
-    <div id="joy"><div class="k"></div></div>
     <div id="log" role="alert"></div>
     <div id="perf" hidden></div>
   </template>
@@ -41,6 +40,7 @@
       <p class="adventure-map-key"><span>当前位置</span><span id="adventure-map-exit">墓窖入口</span></p>
     </aside>
 
+    <div id="adventure-move" aria-hidden="true"><span></span></div>
     <footer class="adventure-overlay" aria-label="冒险界面">
       <p id="combat-message" role="status"></p>
       <div class="combat-interaction">
@@ -59,6 +59,7 @@
         </section>
         <nav class="adventure-actions" aria-label="冒险操作">
           <button type="button" id="adventure-map-button" class="adventure-tool adventure-tool-map" aria-controls="adventure-map" aria-expanded="false">地图 <kbd>M</kbd></button>
+          <button type="button" id="combat-open-inventory" class="adventure-tool adventure-tool-bag" aria-haspopup="dialog" aria-controls="adventure-inventory">背包 <kbd>B</kbd></button>
         </nav>
         <nav class="combat-actions" aria-label="战斗操作">
           <button id="combat-basic" class="adventure-tool" type="button">普攻 <kbd>J</kbd></button>
@@ -70,16 +71,30 @@
           <button id="combat-open-relics" class="adventure-tool" type="button">圣器 <kbd>I</kbd></button>
         </nav>
       </div>
-      <p id="tipTxt">点地移动 · 点敌人靠近并攻击 · WASD / 方向键</p>
+      <p id="tipTxt">W 朝光标移动 · 点地自动寻路 · 点敌人靠近并攻击</p>
     </footer>
     <dialog id="adventure-relics" class="adventure-dialog" aria-labelledby="adventure-relic-title">
       <form method="dialog"><button class="adventure-tool" aria-label="关闭圣器面板">关闭</button></form>
       <h2 id="adventure-relic-title">圣器</h2>
       <div id="adventure-relic-choices" class="adventure-choices"></div>
     </dialog>
+    <dialog id="adventure-inventory" class="adventure-dialog inventory-dialog" aria-labelledby="inventory-title">
+      <form method="dialog"><button class="adventure-tool" aria-label="关闭背包">关闭</button></form>
+      <h2 id="inventory-title">背包</h2>
+      <p id="inventory-equipped" class="inventory-equipped"></p>
+      <ul id="inventory-slots" class="inventory-slots" aria-label="背包物品"></ul>
+      <div class="inventory-detail">
+        <div aria-live="polite">
+          <h3 id="inventory-item-name"></h3>
+          <p id="inventory-item-detail"></p>
+        </div>
+        <button id="inventory-item-action" class="adventure-tool" type="button"></button>
+      </div>
+    </dialog>
   </template>
 
   <template id="scene-hollow-well-village">
+    <div id="joy"><div class="k"></div></div>
     <header class="adventure-location">
       <h1>寒井村</h1>
       <p id="village-location" aria-live="polite">西南桥头</p>
@@ -142,7 +157,7 @@
         <h1>鹤允 <span>折界</span></h1>
         <p class="intro">从裂口出刀，或循原路退回。</p>
       </div>
-      <a class="reference" href="docs/Heyun-Skills.md">技能设计与分镜 ↗</a>
+      <a class="reference" href="docs/gameplay/Heyun-Skills.md">技能设计与分镜 ↗</a>
     </header>
 
     <nav id="skills" class="skills" aria-label="选择技能"></nav>
@@ -183,7 +198,7 @@
       </aside>
     </div>
 
-    <p class="footnote">鹤允使用现有图集。施法姿态、特效与敌人均为预演素材。 <a class="reference" href="index.html">返回游戏</a></p>
+    <p class="footnote"><a class="reference" href="tools/heyun-combat-atlas.html">检查与下载 64 向战斗图集</a> · <a class="reference" href="index.html?floor=2&amp;practice=1">进入地牢练习</a> · <a class="reference" href="index.html">返回游戏</a></p>
   </template>
 
   <script src="src/main.js"></script>

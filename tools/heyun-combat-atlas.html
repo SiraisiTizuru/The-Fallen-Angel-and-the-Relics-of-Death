@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鹤允 64 向战斗图集</title>
+<style>
+  :root { color-scheme: dark; background: #171c1a; color: #efe9db; font: 16px system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { max-width: 72rem; margin: 0 auto; padding: clamp(1rem, 4vw, 2.5rem); }
+  main { display: grid; gap: 1.15rem; }
+  h1, p { margin: 0; }
+  h1 { font: 600 clamp(1.5rem, 4vw, 2.5rem) Georgia, serif; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
+  select, button, a { font: inherit; color: #e7d6b6; }
+  select, button { padding: .45rem .65rem; background: #2e332a; border: 1px solid #72705b; border-radius: 4px; }
+  #views { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; }
+  figure { min-width: 0; margin: 0; padding: .4rem; border: 1px solid #4d574e; background: radial-gradient(ellipse at 50% 70%, #434b40, #242c26); }
+  figcaption { color: #cbd2c5; font-size: .85rem; padding: .2rem .45rem; }
+  canvas { display: block; margin: auto; width: min(100%, 192px); height: auto; }
+  @media (max-width: 540px) { #views { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+<main>
+  <h1>鹤允 64 向战斗图集</h1>
+  <div class="toolbar">
+    <label for="action">动作</label><select id="action"></select>
+    <label for="page">方向</label><select id="page"></select>
+    <button id="play" type="button">播放</button>
+    <label for="frame">帧</label><input id="frame" type="range" min="0" value="0"><output id="frame-number" for="frame">F0</output>
+    <a id="download" download>下载当前图集</a>
+  </div>
+  <p id="status" role="status"></p>
+  <section id="views" aria-label="所选方向的动作"></section>
+  <div class="toolbar"><a href="../index.html?view=skills">折界动作预演</a><a href="../index.html?floor=2&amp;practice=1">进入地牢练习</a></div>
+</main>
+<script src="../data/gameplay/heyun-actions.js"></script>
+<script src="../src/rendering/heyun-sprites.js"></script>
+<script>
+  'use strict';
+  const names = { basic: '普攻', sweep: '横扫', blade: '折锋', seam: '合缝', blink: '留隙',
+    return: '返程', swap: '错位', seal: '封界', hurt: '受击', fall: '倒地', heal: '药剂' };
+  const root = '../' + HEYUN_COMBAT_ATLASES;
+  const select = document.getElementById('action'), page = document.getElementById('page');
+  const player = document.getElementById('play'), slider = document.getElementById('frame');
+  const output = document.getElementById('frame-number'), status = document.getElementById('status');
+  const download = document.getElementById('download'), views = document.getElementById('views');
+  let sheets = [], sequence = [], duration = 0;
+  let playing = false, start = 0, frame = 0, raf = 0, read = 0, lastPaint = -1;
+  const cells = Array.from({ length: 8 }, (_, row) => {
+    page.add(new Option(`${row * 8}–${row * 8 + 7}`, row));
+    const figure = document.createElement('figure'), label = document.createElement('figcaption'), canvas = document.createElement('canvas');
+    canvas.width = 192; canvas.height = 240;
+    figure.append(label, canvas); views.append(figure);
+    return { label, context: canvas.getContext('2d') };
+  });
+  select.add(new Option('短匕首 · 四式循环', 'cycle'));
+  for (const form of HeyunDaggerForms) select.add(new Option(form.name, form.group));
+  for (const [id, name] of Object.entries(names)) {
+    if (id !== 'basic') select.add(new Option(name, id));
+  }
+
+  function paint() {
+    if (!sheets.length || lastPaint === frame) return;
+    lastPaint = frame;
+    let local = frame, index = 0;
+    while (index + 1 < sequence.length && local >= sequence[index].end) local -= sequence[index++].end;
+    const clip = sequence[index], sheet = sheets[index];
+    const column = heyunCombatColumn(clip, local);
+    status.textContent = clip.title + ' · ' + clip.keys.length + ' 个姿势 · 生效 F' + clip.effect + ' · 恢复 F' + clip.end;
+    download.href = root + clip.group + '-' + page.value + '.webp';
+    slider.value = frame; output.value = 'F' + local;
+    cells.forEach(({ context }, row) => {
+      context.clearRect(0, 0, 192, 240);
+      context.drawImage(sheet, column * 192, row * 240, 192, 240, 0, 0, 192, 240);
+    });
+  }
+
+  function stop() {
+    cancelAnimationFrame(raf);
+    playing = false; player.textContent = '播放';
+  }
+
+  async function load() {
+    stop();
+    sheets = [];
+    const forms = select.value === 'cycle' ? HeyunDaggerForms : HeyunDaggerForms.filter(f => f.group === select.value);
+    sequence = forms.length ? forms.map(f => ({ ...HeyunActions.basic, group: f.group, title: f.name }))
+      : [{ ...HeyunActions[select.value], title: names[select.value] }];
+    duration = sequence.reduce((sum, clip) => sum + clip.end, 0);
+    frame = 0; lastPaint = -1; slider.max = duration - 1;
+    const number = Number(page.value);
+    const request = ++read;
+    status.textContent = '正在读取图集…';
+    player.disabled = slider.disabled = true;
+    download.removeAttribute('href');
+    cells.forEach(({ label }, row) => {
+      const direction = number * 8 + row;
+      label.textContent = `${String(direction).padStart(2, '0')} · ${+(direction * 5.625).toFixed(3)}°`;
+    });
+    try {
+      const loaded = await Promise.all(sequence.map(clip => new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        loadHeyunCombatImage(clip.group + '-' + number, url => { image.src = url; }, reject, root);
+      })));
+      if (request !== read) return;
+      sheets = loaded;
+      player.disabled = slider.disabled = false;
+      paint();
+      if (select.value === 'cycle') player.click();
+    } catch {
+      if (request === read) status.textContent = '无法读取图集。';
+    }
+  }
+
+  function animate(now) {
+    if (!playing) return;
+    frame = Math.floor((now - start) * .06) % duration;
+    paint();
+    raf = requestAnimationFrame(animate);
+  }
+  select.addEventListener('change', load);
+  page.addEventListener('change', load);
+  slider.addEventListener('input', () => { stop(); frame = Number(slider.value); paint(); });
+  player.addEventListener('click', () => {
+    if (playing) { stop(); return; }
+    playing = true; player.textContent = '暂停'; start = performance.now() - frame / .06;
+    raf = requestAnimationFrame(animate);
+  });
+  load();
+</script>
+</html>

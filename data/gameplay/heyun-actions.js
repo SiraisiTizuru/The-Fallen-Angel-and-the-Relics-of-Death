@@ -1,8 +1,14 @@
 'use strict';
 
 // Keyframes are measured from input at 60 Hz. Atlas groups use the same order.
+globalThis.HeyunDaggerForms = [
+  { group: 'dagger', name: '贴步斜切' },
+  { group: 'dagger-thrust', name: '进步直刺' },
+  { group: 'dagger-rise', name: '沉身上挑' },
+  { group: 'dagger-drop', name: '反握下切' },
+];
 globalThis.HeyunActions = {
-  "basic":  { "effect": 7,  "end": 26, "group": "blade", "column": 0,  "keys": [0, 7, 12, 19] },
+  "basic":  { "effect": 10, "end": 22, "group": "dagger", "column": 0, "keys": [0, 3, 4, 7, 10, 12, 15, 18] },
   "sweep":  { "effect": 10, "end": 40, "group": "blade", "column": 4,  "keys": [0, 10, 17, 27] },
   "blade":  { "effect": 14, "end": 32, "group": "blade", "column": 8,  "keys": [0, 9, 14, 22] },
   "seam":   { "effect": 12, "end": 28, "group": "blade", "column": 12, "keys": [0, 7, 12, 19] },

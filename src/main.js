@@ -49,11 +49,12 @@
     'src/vendor/three.min.js',
     'src/rendering/bake.js',
     'src/rendering/adventure-occlusion.js',
-    'src/rendering/heyun-sprites.js',
     'data/gameplay/heyun-actions.js',
+    'src/rendering/heyun-sprites.js',
     'data/gameplay/adventure-content.js',
     'src/state/adventure-progress.js',
     'src/ui/adventure-hud.js',
+    'src/ui/adventure-inventory.js',
   ]);
 
   const floor = Number(query.get('floor'));
@@ -63,6 +64,8 @@
       'src/world/levels/ash-dungeon.js',
     ]);
     window.activeAshDungeon = AshDungeon.get(floor, query.get('from') === 'below');
+  } else {
+    await loadScripts(['assets/art/maps/ash-crossing/scenery.js', 'src/world/levels/tent-homes.js', 'src/ui/tent-homes.js']);
   }
 
   await loadScripts([
@@ -74,12 +77,14 @@
     'src/ui/ash-crossing-hud.js',
     'src/gameplay/combat-geometry.js',
     'src/rendering/combat-effects.js',
+    'assets/art/monsters/movement/manifest.js',
+    'src/rendering/monster-models.js',
     'src/gameplay/adventure-combat.js',
   ]);
   const world = window.__OCTO;
   mountAdventureHud(world);
   mountAshCrossingHud(world, world.adventureMap);
-  world.setCombat(mountAdventureCombat(world, world.adventureMap));
+  world.setCombat(await mountAdventureCombat(world, world.adventureMap, loadScripts));
   world.start();
 })().catch(error => {
   const notice = document.getElementById('log') ?? document.getElementById('startup-message');

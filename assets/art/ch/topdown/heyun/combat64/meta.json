@@ -8,7 +8,11 @@
   "groups": {
     "blade": 16,
     "fold": 11,
-    "cast": 14
+    "cast": 14,
+    "dagger": 8,
+    "dagger-thrust": 8,
+    "dagger-rise": 8,
+    "dagger-drop": 8
   },
   "foot": [
     96,
@@ -16,15 +20,19 @@
   ],
   "clips": {
     "basic": {
-      "effect": 7,
-      "end": 26,
-      "group": "blade",
+      "effect": 10,
+      "end": 22,
+      "group": "dagger",
       "column": 0,
       "keys": [
         0,
+        3,
+        4,
         7,
+        10,
         12,
-        19
+        15,
+        18
       ]
     },
     "sweep": {

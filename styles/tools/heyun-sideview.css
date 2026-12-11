@@ -1,0 +1,89 @@
+:root {
+  color-scheme: dark;
+  --ink: #101d1c;
+  --edge: #344b45;
+  --muted: #b3c4bb;
+  --jade: #b6ead2;
+  --gold: #f1bf79;
+  font: 15px/1.5 "Microsoft YaHei", system-ui, sans-serif;
+  color: #f3eee2;
+  background: #0e1516;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { width: min(1150px, calc(100% - 48px)); margin: 40px auto; }
+button, select { font: inherit; }
+button, select, a { -webkit-tap-highlight-color: transparent; }
+button, select {
+  color: inherit;
+  background: #182825;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  min-height: 40px;
+  padding: 7px 12px;
+}
+button, select, input, a { cursor: pointer; }
+button:hover, select:hover { border-color: var(--jade); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+button[aria-pressed="true"] { background: var(--jade); color: #122b23; border-color: var(--jade); }
+p, h1, h2 { margin: 0; }
+.heading, .clip-info, footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.series { color: var(--gold); font-size: .8rem; letter-spacing: .13em; }
+h1 { font-family: "Songti SC", SimSun, serif; font-size: clamp(2rem, 6vw, 3.6rem); line-height: 1.2; margin-top: 7px; }
+h1 span { color: #c4d9cc; font: 400 clamp(1rem, 3vw, 1.5rem) "Microsoft YaHei", sans-serif; margin-left: .4em; }
+.format { color: var(--muted); letter-spacing: .035em; white-space: nowrap; }
+.format span { margin-left: .6em; color: var(--jade); font: 600 .9rem ui-monospace, monospace; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 26px 0 12px; }
+nav button small { opacity: .8; margin-right: .5em; }
+.viewer { background: var(--ink); border: 1px solid var(--edge); border-radius: 10px; overflow: hidden; }
+.clip-info { min-height: 80px; padding: 14px 20px; }
+h2 { font-size: 1.2rem; }
+.clip-info p { color: var(--muted); margin-top: 3px; }
+.direction, .transport, .downloads { display: flex; gap: 6px; white-space: nowrap; }
+.stage { display: grid; grid-template-columns: 1fr 1fr; border-block: 1px solid var(--edge); }
+.stage[data-mode="left"], .stage[data-mode="right"] { grid-template-columns: 1fr; }
+.stage[data-mode="left"] [data-direction="right"],
+.stage[data-mode="right"] [data-direction="left"] { display: none; }
+.pane {
+  display: grid;
+  position: relative;
+  place-items: center;
+  min-width: 0;
+  background: radial-gradient(ellipse at 50% 70%, #354e48, #172927 63%, #111f21);
+}
+.stage[data-mode="both"] .pane + .pane { border-left: 1px solid var(--edge); }
+.pane::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: .28;
+  background: repeating-linear-gradient(90deg, transparent 0 47px, #607b6e 48px 49px),
+              repeating-linear-gradient(0deg, transparent 0 47px, #5a756a 48px 49px);
+  mask-image: linear-gradient(0deg, transparent 7%, #000 52%, transparent);
+  pointer-events: none;
+}
+.pane-label { position: absolute; top: 12px; left: 12px; color: var(--muted); font-size: .84rem; z-index: 1; }
+canvas { display: block; position: relative; max-width: 100%; height: auto; }
+.controls { display: flex; gap: 14px; align-items: center; padding: 15px 20px; }
+.transport button { min-width: 40px; }
+#play { min-width: 62px; }
+.timeline { min-width: 60px; flex: 1; }
+input[type="range"] { accent-color: var(--jade); width: 100%; margin: 0; display: block; }
+.hits { position: relative; height: 7px; margin: 4px 8px 0; }
+.hits span { width: 4px; height: 5px; background: var(--gold); position: absolute; transform: translateX(-50%); }
+#counter { color: var(--jade); font: .86rem ui-monospace, monospace; min-width: 8ch; }
+.speed { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+footer { flex-wrap: wrap; margin-top: 15px; color: var(--muted); font-size: .88rem; }
+.downloads { gap: 16px; flex-wrap: wrap; }
+a { color: var(--jade); text-underline-offset: 3px; }
+#error { padding: 12px 20px; color: #ffc38d; }
+
+@media (max-width: 680px) {
+  main { width: calc(100% - 24px); margin: 24px auto; }
+  .heading, .clip-info { align-items: flex-start; }
+  .clip-info { flex-direction: column; }
+  .controls { flex-wrap: wrap; padding-inline: 12px; gap: 8px; }
+  .timeline { flex-basis: 50%; }
+  .pane-label { top: 6px; left: 6px; }
+}

@@ -55,7 +55,11 @@ function mountAshCrossingHud(world, crossing) {
     const points = document.createElement('ol');
     points.className = 'adventure-map-encounters';
     points.setAttribute('aria-label', '刷怪点和地图坐标');
-    for (const [i, anchor] of layout.encounterAnchors.entries()) {
+    for (const anchor of layout.encounterAnchors.filter(anchor => anchor.patrol)) {
+      art.fillStyle = '#b76e56';
+      art.fillRect(mapX(anchor.x) - 1.5, mapZ(anchor.z) - 1.5, 3, 3);
+    }
+    for (const [i, anchor] of layout.encounterAnchors.filter(anchor => !anchor.patrol).entries()) {
       mark(anchor, String(i + 1), '#dd957c');
       const item = document.createElement('li');
       item.textContent = anchor.name + ' (' + anchor.x * layout.designScale + ', ' + anchor.z * layout.designScale + ')';
@@ -64,6 +68,9 @@ function mountAshCrossingHud(world, crossing) {
     const upstairs = document.createElement('span');
     upstairs.textContent = '上行入口';
     legend.before(upstairs);
+    const patrols = document.createElement('span');
+    patrols.textContent = '小红点为支路怪群';
+    legend.after(patrols);
     if (layout.encounterAnchors.length) legend.parentElement.after(points);
   } else {
     drawSurfacePlan();
@@ -75,7 +82,7 @@ function mountAshCrossingHud(world, crossing) {
       art.beginPath();
       points.forEach(([x, z], i) => i ? art.lineTo(mapX(x), mapZ(z)) : art.moveTo(mapX(x), mapZ(z)));
       art.strokeStyle = index === 0 ? '#9a8059' : '#74664e';
-      art.lineWidth = width * 4;
+      art.lineWidth = Math.max(1.5, width * scale * 2);
       art.stroke();
     });
     art.fillStyle = '#938d77';
@@ -87,9 +94,9 @@ function mountAshCrossingHud(world, crossing) {
     art.beginPath(); art.moveTo(gateX, gateZ - 7); art.lineTo(gateX + 7, gateZ);
     art.lineTo(gateX, gateZ + 7); art.lineTo(gateX - 7, gateZ); art.closePath(); art.fill();
     art.fillStyle = '#e0d4b9';
-    art.font = '22px Microsoft YaHei, sans-serif';
+    art.font = 'bold 16px Microsoft YaHei, sans-serif';
     for (const label of (layout.mapLabels ?? [
-      { name: '礼拜堂', x: 10, z: 23 }, { name: '沉碑园', x: 43, z: 15 }, { name: '营地', x: 58, z: 61.5 },
+      { name: '暮钟墓堂', x: 10, z: 23 }, { name: '守夜墓园', x: 43, z: 15 }, { name: '营地', x: 58, z: 61.5 },
     ])) {
       art.fillText(label.name, mapX(label.x), mapZ(label.z));
     }
@@ -105,7 +112,8 @@ function mountAshCrossingHud(world, crossing) {
     }
     if (!panel.hidden && (hero.x !== previousX || hero.y !== previousZ)) {
       ctx.drawImage(base, 0, 0);
-      const x = mapX(hero.x), y = mapZ(hero.y);
+      const marker = crossing.activeTent ? layout.tents.find(t => t.id === crossing.activeTent.id) : null;
+      const x = mapX(marker?.x ?? hero.x), y = mapZ(marker?.z ?? hero.y);
       ctx.beginPath(); ctx.arc(x, y, 10, 0, 2 * Math.PI); ctx.fillStyle = '#2d251b'; ctx.fill();
       ctx.beginPath(); ctx.arc(x, y, 6, 0, 2 * Math.PI); ctx.fillStyle = '#f2c984'; ctx.fill();
       previousX = hero.x;
