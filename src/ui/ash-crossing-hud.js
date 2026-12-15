@@ -7,7 +7,7 @@ function mountAshCrossingHud(world, crossing) {
   document.getElementById('adventure-map-title').textContent = layout.title + '路线';
   const legend = document.getElementById('adventure-map-exit');
   legend.textContent = layout.exit?.name ?? '竹阳';
-  if (layout.floor || layout.id === 'well-depths') {
+  if (layout.floor) {
     document.title = layout.title + ' · 堕落天使与死亡圣器';
     document.getElementById('cv').setAttribute('aria-label', layout.title + '战斗场景');
   }

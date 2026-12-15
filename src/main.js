@@ -15,15 +15,6 @@
 
   const url = new URL(location.href);
   const query = url.searchParams;
-  // The well route is temporarily parked while the chapel leads to the DEMO.
-  if (query.get('map') === 'hollow-well-village' || query.has('well')) {
-    query.delete('map');
-    query.delete('well');
-    query.delete('at');
-    if (query.get('view') === 'plan') query.delete('view');
-    location.replace(url.href);
-    return;
-  }
   const preview = query.get('view') === 'skills';
   const scene = preview ? 'skills' : 'ash-crossing';
   const sceneContent = document.getElementById('scene-' + scene).content.cloneNode(true);

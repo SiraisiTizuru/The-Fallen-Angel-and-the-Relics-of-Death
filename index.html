@@ -7,7 +7,6 @@
   <link rel="icon" type="image/png" sizes="64x64" href="assets/art/icons/favicon-zhuyang-heyun.png">
   <title>堕落天使与死亡圣器</title>
   <link id="adventure-styles" rel="stylesheet" href="styles/ui/adventure-hud.css">
-  <link rel="stylesheet" href="styles/ui/hollow-well-village.css">
   <link id="preview-styles" rel="stylesheet" href="styles/tools/heyun-ability-preview.css" media="not all">
 </head>
 <body class="adventure">
@@ -90,63 +89,6 @@
         </div>
         <button id="inventory-item-action" class="adventure-tool" type="button"></button>
       </div>
-    </dialog>
-  </template>
-
-  <template id="scene-hollow-well-village">
-    <div id="joy"><div class="k"></div></div>
-    <header class="adventure-location">
-      <h1>寒井村</h1>
-      <p id="village-location" aria-live="polite">西南桥头</p>
-    </header>
-
-    <aside id="adventure-map" class="adventure-map village-plan" aria-labelledby="village-plan-title" hidden>
-      <div class="plan-graphic">
-        <div class="plan-caption"><span>寒井村</span><span>地面平面图</span></div>
-        <canvas id="village-chart" width="1260" height="735" aria-label="寒井村的街巷、旧石桥、磨坊、教堂和村外老井的俯视路线图"></canvas>
-        <div class="plan-legend"><span>主路</span><span>民居</span><span>地标</span><span>当前位置</span></div>
-      </div>
-      <div class="plan-details">
-        <p class="plan-kicker" id="village-population"></p>
-        <h2 id="village-plan-title">从旧石桥走进寒井村</h2>
-        <ol>
-          <li><strong>西南桥头</strong><span>渡过旧石桥，旅店与马厩分列村口。</span></li>
-          <li><strong>中央集市</strong><span>路经石井、集会厅、医院与铁匠铺，在湿石板广场分岔。</span></li>
-          <li><strong>东岸与北坡</strong><span>东路通水车磨坊、粮仓和农田。北路沿石阶通教堂、墓园和杉树林。</span></li>
-          <li><strong>记忆里的三座院子</strong><span>断栏、倒扣的木桶和半开的窗，散落在村里的三处街巷。</span></li>
-        </ol>
-        <div class="plan-depth"><strong>林边老井</strong><p>调查任一小院，再从公共石井向西到林边老井，可以重演记忆。</p></div>
-      </div>
-    </aside>
-
-    <footer class="adventure-overlay" aria-label="冒险界面">
-      <div class="combat-interaction">
-        <button id="village-inspect" class="adventure-tool combat-prompt" type="button" hidden><span>查看老井</span> <kbd>E</kbd></button>
-      </div>
-      <p id="village-hint" class="adventure-hint" aria-live="polite">过西南旧石桥，沿灯光走上主街。</p>
-      <div class="adventure-dock">
-        <section class="adventure-character" aria-label="角色状态">
-          <div class="adventure-portrait"><img src="assets/art/ch/topdown/heyun/idle/dir_S.png" alt=""></div>
-          <div class="adventure-vital">
-            <strong>鹤允</strong>
-            <div class="adventure-life"><label for="adventure-life">生命</label><span id="adventure-life-value">100 / 100</span></div>
-            <meter id="adventure-life" min="0" max="100" value="100"></meter>
-          </div>
-        </section>
-        <nav class="adventure-actions" aria-label="冒险操作">
-          <button type="button" id="adventure-map-button" class="adventure-tool adventure-tool-map" aria-controls="adventure-map" aria-expanded="false">地图 <kbd>M</kbd></button>
-          <button type="button" id="village-overview" class="adventure-tool" aria-pressed="false">全景 <kbd>V</kbd></button>
-          <a class="adventure-route" href="index.html"><span aria-hidden="true">←</span> 灰烬渡口</a>
-        </nav>
-      </div>
-      <p id="tipTxt">WASD / 方向键移动 · 滚轮缩放</p>
-    </footer>
-    <dialog id="village-memories" class="adventure-dialog village-memory" aria-labelledby="village-memory-title">
-      <form method="dialog"><button class="adventure-tool" aria-label="关闭记忆面板">关闭</button></form>
-      <h2 id="village-memory-title">井下的回声</h2>
-      <p id="village-memory-hint"></p>
-      <div id="village-memory-choices" class="adventure-choices"></div>
-      <a class="adventure-route" href="index.html">返回灰烬渡口</a>
     </dialog>
   </template>
 
