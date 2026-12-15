@@ -701,7 +701,8 @@ const CH = {};
 const CH_WALK = {};
 const HEYUN_DIRECTIONS = 64;
 const HEYUN_DIRECTIONS_PER_PAGE = 8;
-const heyunAtlasPages = [];
+const HEYUN_ATLAS_PAGE_LIMIT = 2;
+const heyunAtlasPages = new Map();
 const daggerAtlasPages = new Map();
 function loadDaggerPage(form, page) {
   const name = HeyunDaggerForms[form].group + '-' + page;
@@ -741,17 +742,28 @@ for (const dir of DIRS) {
 function dirFromAngle(a) { a = ((a % 360) + 360) % 360; let best = 'S', bd = 999; for (const d of DIRS) { const k = Math.abs(((CH_ANG[d] - a + 540) % 360) - 180); if (k < bd) { bd = k; best = d; } } return best; }
 
 function loadHeyunAtlas(page) {
-  if (heyunAtlasPages[page]) return heyunAtlasPages[page];
+  const cached = heyunAtlasPages.get(page);
+  if (cached) {
+    heyunAtlasPages.delete(page);
+    heyunAtlasPages.set(page, cached);
+    return cached;
+  }
 
+  while (heyunAtlasPages.size >= HEYUN_ATLAS_PAGE_LIMIT) {
+    const oldest = heyunAtlasPages.keys().next().value;
+    heyunAtlasPages.get(oldest).dispose();
+    heyunAtlasPages.delete(oldest);
+  }
   const texture = new THREE.Texture();
   texture.generateMipmaps = false;
   texture.minFilter = THREE.LinearFilter;
   if (THREE.sRGBEncoding) texture.encoding = THREE.sRGBEncoding;
-  heyunAtlasPages[page] = texture;
+  heyunAtlasPages.set(page, texture);
 
   const base = CH_BASE + 'directions64/';
   const loadImage = url => {
     new THREE.ImageLoader().load(url, image => {
+      if (heyunAtlasPages.get(page) !== texture) return;
       texture.image = image;
       texture.needsUpdate = true;
     });
