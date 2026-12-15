@@ -2,8 +2,8 @@
   'use strict';
 
   const relics = {
-    gather: { name: '余烬扣环', effect: '横扫同时命中至少 3 个敌人，返还本次消耗的 2 点余火。' },
-    reach: { name: '裂钟碎片', effect: '横扫变为穿过敌人的远斩。距离更长，覆盖范围更窄。' },
+    gather: { name: '余烬扣环', effect: '横扫同时命中至少 3 个敌人，返还本次消耗的 20 点余火。' },
+    reach: { name: '裂钟碎片', effect: '专精解锁前，横扫变为穿过敌人的远斩。距离更长，覆盖范围更窄。' },
   };
   const starterWeapon = 'training-blade';
   const healingPotion = 'healing-potion';
