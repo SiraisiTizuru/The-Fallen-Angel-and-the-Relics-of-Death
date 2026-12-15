@@ -1,3 +1,17 @@
+// HUD 只读投影：UI 用到的 hero 字段统一在这里取，字段缺失或不是数字立刻抛错，
+// 不再让 undefined 悄悄流进 DOM / canvas 变成静默空白。
+function toHudModel(hero) {
+  const model = {};
+  for (const field of ['hp', 'maxHp', 'x', 'y']) {
+    const value = hero?.[field];
+    if (!Number.isFinite(value)) {
+      throw new TypeError('HUD 读取 hero.' + field + ' 失败：期望有限数字，实际为 ' + String(value));
+    }
+    model[field] = value;
+  }
+  return model;
+}
+
 function mountAdventureHud(world, onMapChange) {
   'use strict';
 
@@ -53,11 +67,11 @@ function mountAdventureHud(world, onMapChange) {
     art.strokeStyle = '#837355';
     art.strokeRect(margin, margin, width, height);
 
-    return () => {
+    return ({ x, y }) => {
       ctx.drawImage(base, 0, 0);
       ctx.fillStyle = '#f2c984';
       ctx.beginPath();
-      ctx.arc(margin + hero.x / gridX * width, margin + hero.y / gridZ * height, 6, 0, Math.PI * 2);
+      ctx.arc(margin + x / gridX * width, margin + y / gridZ * height, 6, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#3b2818';
       ctx.stroke();
@@ -67,17 +81,18 @@ function mountAdventureHud(world, onMapChange) {
   const drawCamp = inCamp ? makeCampMap(document.getElementById('adventure-map-chart')) : null;
   let previousHp, previousMax, previousX, previousZ;
   function update() {
-    if (hero.hp !== previousHp || hero.maxHp !== previousMax) {
-      previousHp = hero.hp;
-      previousMax = hero.maxHp;
-      life.max = hero.maxHp;
-      life.value = hero.hp;
-      lifeValue.textContent = hero.hp + ' / ' + hero.maxHp;
+    const model = toHudModel(hero);
+    if (model.hp !== previousHp || model.maxHp !== previousMax) {
+      previousHp = model.hp;
+      previousMax = model.maxHp;
+      life.max = model.maxHp;
+      life.value = model.hp;
+      lifeValue.textContent = model.hp + ' / ' + model.maxHp;
     }
-    if (drawCamp && !map.hidden && (hero.x !== previousX || hero.y !== previousZ)) {
-      drawCamp();
-      previousX = hero.x;
-      previousZ = hero.y;
+    if (drawCamp && !map.hidden && (model.x !== previousX || model.y !== previousZ)) {
+      drawCamp(model);
+      previousX = model.x;
+      previousZ = model.y;
     }
     requestAnimationFrame(update);
   }
