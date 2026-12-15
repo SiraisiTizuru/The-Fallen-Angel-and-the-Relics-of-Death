@@ -60,7 +60,6 @@
   }
 
   await loadScripts([
-    'src/world/tile-world.js',
     'data/levels/ash-crossing.js',
     'src/world/levels/ash-crossing.js',
     'src/input/adventure-input.js',
