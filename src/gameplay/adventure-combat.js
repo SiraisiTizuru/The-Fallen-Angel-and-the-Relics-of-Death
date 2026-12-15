@@ -9,7 +9,6 @@ async function mountAdventureCombat(world, map, loadScripts) {
   const { inventory } = progress;
   const query = new URLSearchParams(location.search);
   const floor = layout.floor ?? 0;
-  const well = layout.id === 'well-depths';
   const practice = !!floor && query.get('practice') === '1';
   const touchControls = matchMedia('(pointer: coarse)').matches;
   const maxEmber = 60;
@@ -29,7 +28,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
     elite: { art: '15', hp: 70, speed: 2.25, body: 0.69, height: 2.15, cone: 0.92, range: 2.45, windup: 42, recover: 57, damage: 17 },
     keeper: { art: '24', hp: 285, speed: 2.15, body: 0.92, height: 2.75, cone: 0.95, range: 2.7, windup: 43, recover: 48, damage: 16 },
   };
-  const encounterData = well ? [{ id: 'well', x: 11, z: 9, roster: map.memory.roster }] : layout.encounterAnchors;
+  const encounterData = layout.encounterAnchors;
   const modelIds = encounterData.flatMap(pack =>
     [...pack.roster, ...(pack.secondWave ?? [])].map(([role, , , art]) => art ?? enemyTypes[role].art));
   if (encounterData.some(pack => pack.rule === 'keeper')) modelIds.push(enemyTypes.stalker.art);
@@ -53,7 +52,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
   const bossBar = pick('combat-boss');
   const bossMeter = bossBar.querySelector('meter');
   let packs, target, selected, aim, action, queued, deferredClick, reaction, rift, sealed;
-  let ember, protection, tick, accumulator, gameOver, readStory, ended;
+  let ember, protection, tick, accumulator, gameOver, readStory;
   let notice, noticeTime, hitboxes = query.get('hitboxes') === '1';
   let nextDaggerForm = 0;
 
@@ -100,7 +99,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
   function spawn(pack, [name, x, z, artOverride]) {
     const type = enemyTypes[name];
     const art = artOverride ?? type.art;
-    const desired = well ? { x, z } : offset(pack, x, z);
+    const desired = offset(pack, x, z);
     const home = clearSight(pack, desired) ? desired : trace(pack, desired, p => !map.isBlocked(p.x, p.z));
     const figure = new THREE.Group();
     const model = models.create(art, type.height);
@@ -148,10 +147,6 @@ async function mountAdventureCombat(world, map, loadScripts) {
     } else if (pack.rule === 'wedge' && !progress.ironWedge) {
       addDrop(at, 'wedge');
       tell(touchControls ? '倒碑轿掉落了铁楔。靠近后点「拾取铁楔」。' : '倒碑轿掉落了铁楔。靠近后按 E 拾取。');
-    } else if (well) {
-      ended = true;
-      addDrop(at, 'fragment', map.memory.relic);
-      tell('回声消散了。拾取碎片后，从绳梯离开。');
     } else tell(pack.name + '已清理。');
   }
 
@@ -741,12 +736,12 @@ async function mountAdventureCombat(world, map, loadScripts) {
     tick = accumulator = protection = 0;
     cooldowns.blink = cooldowns.swap = cooldowns.seal = 0;
     if (practice) inventory.quantities[healingPotion] = Math.max(1, inventory.quantities[healingPotion]);
-    ended = gameOver = readStory = false;
+    gameOver = readStory = false;
     world.stopWalking();
     setPosition(start);
     hero.hp = hero.maxHp;
     tell(practice ? (touchControls ? '战斗练习 · 打开「圣器」选择专精' : '战斗练习 · H 显示碰撞圈 · I 选择专精') :
-      floor ? layout.title : well ? map.memory.challenge :
+      floor ? layout.title :
       '守营人说，两个渡工进墓堂送货后失踪了。沿火把去找他们。');
   }
 
@@ -839,10 +834,9 @@ async function mountAdventureCombat(world, map, loadScripts) {
       label: '与守夜人交谈', run: () => tell('守夜人轻声问：“你也听见钟声了吗？”'),
     };
     if (near(layout.exit)) {
-      return well ? { label: '离开井下', run: () => location.assign('index.html') } :
-        { label: '进入地牢第 1 层', run: () => location.assign('index.html?floor=1') };
+      return { label: '进入地牢第 1 层', run: () => location.assign('index.html?floor=1') };
     }
-    if (!well && distance(player, camp) <= 4.5 &&
+    if (distance(player, camp) <= 4.5 &&
         (hero.hp < hero.maxHp || !inventory.quantities[healingPotion] || ember < maxEmber)) {
       return { label: '补给', run() {
         hero.hp = hero.maxHp;
@@ -1010,7 +1004,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
     const boss = liveEnemies().find(enemy => enemy.name === 'keeper' && distance(player, enemy) < 12);
     bossBar.hidden = !boss || gameOver;
     if (boss) bossMeter.value = boss.hp;
-    text(objective, gameOver ? '在起点重新出发' : well ? ended ? '拾取碎片，返回绳梯' : '重演记忆 · ' + map.memory.name :
+    text(objective, gameOver ? '在起点重新出发' :
       floor === 1 && !progress.firstEncounterCleared ? '清理祭坛墓廊，学会留隙' :
         floor === 3 && !progress.keeperCleared ? '击败无声钟骸，打开下行楼梯' : floor ? layout.exit ? '寻找下行楼梯' :
           readStory ? '已找到竹阳 · DEMO 结束' : '循封印找到竹阳' : '循火把去暮钟墓堂，从墓堂深处下到地牢');

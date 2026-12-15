@@ -22,7 +22,7 @@ body.adventure {
   font-family: system-ui, 'Microsoft YaHei', sans-serif;
   user-select: none;
 }
-body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) { background: #171d1b; }
+body[data-map='ash-crossing'] { background: #171d1b; }
 #cv { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
 .adventure-shade {
   position: fixed;
@@ -30,7 +30,7 @@ body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) { backgroun
   pointer-events: none;
   background: linear-gradient(0deg, #15110e87, transparent 24%, transparent 89%, #15110e50);
 }
-body:is([data-map='ash-crossing'], [data-map='hollow-well-village']) .adventure-shade {
+body[data-map='ash-crossing'] .adventure-shade {
   background: radial-gradient(ellipse at 50% 47%, transparent 57%, #12161333 100%),
     linear-gradient(0deg, #14141085, transparent 23%, transparent 92%, #14141040);
 }
