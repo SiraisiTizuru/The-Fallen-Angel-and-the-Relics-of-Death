@@ -77,7 +77,7 @@
 | **D3** | 前 5 层遭遇编排 | **P1** | D2、答案① | `ash-dungeon.js` 的 `special` | 每层一场有教学意图的战斗，写得出"这战教什么" | 关卡 |
 | **T1** | 三处文案不一致修正 | **P1** | 无 | `Combat-Design.md`、`adventure-content.js` | `grep 折界` 为空；圣器返还数值口径统一 | 文案 |
 | **S3** | UI 只读投影层 `toHudModel()` | **P1** | 无 | `src/ui/adventure-hud.js` | 改 `hero` 字段后 UI 立刻报错而非静默 `undefined` | 程序 |
-| **S4** | 角色图集 LRU | **P1** | 无 | `src/rendering/heyun-sprites.js` | 原地转一圈后常驻页数 ≤ 2 | 程序 |
+| **S4** | 角色图集 LRU | **P1** | 无 | `src/world/adventure-world.js`（原写 `heyun-sprites.js`） | 原地转一圈后常驻页数 ≤ 2 | 程序 |
 | **G1** | 删死代码（寒井村 1407 行、`tile-world` 659 行、屋台街、`if(false)`） | **P1** | 无 | 5 个文件 + `index.html` | 删前后截图一致；0 console error | 程序 |
 | **T3** | `Story.md` 骨架 | **P1** | 答案③ | `docs/story/Story.md` | 40 层每层一句叙事功能，不新增设定 | 原作者 |
 | **M3** | 种子随机化（`runSeed`） | **P2** | M1、答案② | `ash-dungeon.js:24` | 新开一局图变、局内退出重进不变 | 程序 |
@@ -87,6 +87,12 @@
 | **G2** | 模块解耦（`window.__` 38 处） | **P2** | 全部上线后 | `src/main.js` | 加模块不需改主入口 | 程序 |
 
 > **G1 已执行（2026-12-15）**：`1519ad3`（寒井村 + 屋台街，−1905 行）+ `5a91466`（`tile-world.js` 及旧瓦片地图残留，−1253 行），合计 12 文件 +28 / −3158；验证与截图对比见 `docs/analysis/G1-Cleanup-Report.md`。
+
+> **T1 / S4 / S3 已执行（2026-12-15）**：三项均基于上游 `main` 独立分支，互不依赖。
+> - **T1** PR #6：`Combat-Design.md`（7 处「折界」改为折锋 / 合缝 / 两套专精等准确表述）+ `adventure-content.js`（余烬扣环返 2 → 20、裂钟碎片补「专精解锁前」）；2 文件 +9 / −9。
+> - **S4** PR #7：`adventure-world.js` 主图集改 `Map` LRU，上限 2 页并 `dispose`，异步图片回调加在册校验；+15 / −3。转整圈后 `heyunAtlasPages.size = 2`。
+> - **S3** PR #8：`adventure-hud.js` 新增 `toHudModel()`，字段缺失 / 非数字抛 `TypeError`；+27 / −12。
+> 验证与前后对比见 `docs/analysis/Phase0-Tail-Report.md`。**阶段 0 四项（G1 / T1 / S4 / S3）至此全部收尾。**
 
 **账面要对得上**：原诊断是 26 条编号 + 1 条无编号的死代码清理 = **27 条**。上表 19 条，另有 **8 条被合并或降级**（下表），19 + 8 = 27，一条不少。
 
