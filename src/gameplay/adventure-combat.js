@@ -3,10 +3,10 @@
 async function mountAdventureCombat(world, map, loadScripts) {
   const { layout } = map;
   const { hero, scene, canvas } = world;
-  const { relics, fragmentsToUnlock, items, healingPotion } = AdventureContent;
+  const { relics, fragmentsToUnlock, items, healingPotion, starterWeapon } = AdventureContent;
   const { distance, dot, offset, along, direction, segmentDistance, overlaps, trace } = CombatGeometry;
   const progress = AdventureProgress.load();
-  const { inventory } = progress;
+  const { inventory, flags, relics: relicState } = progress;
   const query = new URLSearchParams(location.search);
   const floor = layout.floor ?? 0;
   const well = layout.id === 'well-depths';
@@ -57,7 +57,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
   let notice, noticeTime, hitboxes = query.get('hitboxes') === '1';
   let nextDaggerForm = 0;
 
-  const foldUnlocked = () => practice || floor > 1 || progress.firstEncounterCleared;
+  const foldUnlocked = () => practice || floor > 1 || flags.firstEncounterCleared;
   const swapUnlocked = practice || floor >= 4;
   const sealUnlocked = practice || floor >= 10;
   const liveEnemies = () => packs.flatMap(pack => pack.enemies).filter(enemy => enemy.hp > 0 && !enemy.sealed);
@@ -65,13 +65,18 @@ async function mountAdventureCombat(world, map, loadScripts) {
   const clearSight = (a, b) => map.canWalkSegment(a, b);
   const lit = (player, at) => !floor || (distance(player, at) < map.lightRange && clearSight(player, at));
   const gameActiveNear = player => activePacks().some(pack => distance(player, pack) <= (pack.leash ?? 11) + 2);
-  const canHeal = () => inventory.quantities[healingPotion] > 0 && hero.hp < hero.maxHp;
+  const canHeal = () => AdventureProgress.countItem(inventory, healingPotion) > 0 && hero.hp < hero.maxHp;
   const canEquip = () => !gameActiveNear(point());
+  const weaponDef = () => {
+    const item = inventory.items.find(entry => entry.uid === inventory.slots.weapon);
+    return items[item?.def]?.kind === 'weapon' ? item.def : starterWeapon;
+  };
   const bag = mountAdventureInventory(inventory, {
     canEquip, canUse: canHeal,
     equip(id) {
-      if (!canEquip() || items[id]?.kind !== 'weapon' || !inventory.quantities[id]) return;
-      inventory.equippedWeapon = id;
+      const weapon = inventory.items.find(item => item.def === id);
+      if (!canEquip() || items[id]?.kind !== 'weapon' || !weapon) return;
+      inventory.slots.weapon = weapon.uid;
       tell('装备了「' + items[id].name + '」。');
       persist();
     },
@@ -137,15 +142,15 @@ async function mountAdventureCombat(world, map, loadScripts) {
     }
     pack.done = true;
     if (pack.rule === 'tutorial') {
-      progress.firstEncounterCleared = true;
+      flags.firstEncounterCleared = true;
       persist();
       tell(touchControls ? '学会了留隙。点「留隙」留下裂口，再点「返回裂口」返回。可在「圣器」选择专精。' :
         '学会了留隙。按空格留下裂口，再按可返回。按 I 选择折锋或合缝。');
     } else if (pack.rule === 'keeper') {
-      progress.keeperCleared = true;
+      flags.keeperCleared = true;
       persist();
       tell('无声钟骸已倒下。下行楼梯已开放。');
-    } else if (pack.rule === 'wedge' && !progress.ironWedge) {
+    } else if (pack.rule === 'wedge' && !flags.ironWedge) {
       addDrop(at, 'wedge');
       tell(touchControls ? '倒碑轿掉落了铁楔。靠近后点「拾取铁楔」。' : '倒碑轿掉落了铁楔。靠近后按 E 拾取。');
     } else if (well) {
@@ -230,9 +235,9 @@ async function mountAdventureCombat(world, map, loadScripts) {
 
   function attackShape(name, at, riftAt) {
     if (name === 'basic') return { cone: 0.78, range: 2.3 };
-    if (name === 'sweep') return progress.equipped === 'reach' ? { width: 0.72, range: 6.5 } : { cone: 1.42, range: 3.55 };
-    if (name === 'blade') return { cone: 40 * Math.PI / 180, range: progress.equipped === 'reach' ? 2.3 : 1.8 };
-    return { width: 0.45, range: distance(at, riftAt) + (progress.equipped === 'reach' ? 1 : 0) };
+    if (name === 'sweep') return inventory.slots.relic === 'reach' ? { width: 0.72, range: 6.5 } : { cone: 1.42, range: 3.55 };
+    if (name === 'blade') return { cone: 40 * Math.PI / 180, range: inventory.slots.relic === 'reach' ? 2.3 : 1.8 };
+    return { width: 0.45, range: distance(at, riftAt) + (inventory.slots.relic === 'reach' ? 1 : 0) };
   }
 
   function projectileChoice(origin, reference) {
@@ -256,7 +261,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
     const at = point();
     const forward = direction(at, reference ?? chosen ?? at, world.facingWorld);
     if (name === 'basic' || name === 'skill') {
-      const move = name === 'basic' ? 'basic' : foldUnlocked() ? progress.foldSpecialty : 'sweep';
+      const move = name === 'basic' ? 'basic' : foldUnlocked() ? flags.foldSpecialty : 'sweep';
       const special = move === 'blade' || move === 'seam';
       const cost = move === 'basic' ? 0 : move === 'seam' ? 30 : 20;
       if (special && (!rift || distance(at, rift) > 8 || (move === 'blade' && rift.used))) {
@@ -326,7 +331,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
     const forward = name === 'seam' ? direction(at, anchor, move.attackFacing) : move.attackFacing;
     const shape = attackShape(name, at, anchor);
     const folded = name === 'blade' || name === 'seam';
-    const color = folded || progress.equipped === 'reach' && name === 'sweep' ? fx.colors.fold : fx.colors.slash;
+    const color = folded || inventory.slots.relic === 'reach' && name === 'sweep' ? fx.colors.fold : fx.colors.slash;
     if (name !== 'basic') fx.flash(origin, forward, shape, color);
     ember -= cost;
     let hits = 0, backHits = 0;
@@ -337,7 +342,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
       const side = dot(direction(enemy, origin), enemy.face);
       const guarded = enemy.name === 'guard' && enemy.exposed === 0 && side > 0.5;
       const back = name === 'blade' && side <= -0.5;
-      const normal = { basic: items[inventory.equippedWeapon].attack, sweep: 30, blade: back ? 27 : 22, seam: 27 }[name];
+      const normal = { basic: items[weaponDef()].attack, sweep: 30, blade: back ? 27 : 22, seam: 27 }[name];
       const damage = guarded ? 5 : hitsWeak ? Math.round(normal * 1.4) : normal;
       strikeEnemy(enemy, damage, guarded ? 'guard' : hitsWeak || back ? 'critical' : 'hit', hitsWeak ? weak : enemy);
       if (guarded) continue;
@@ -351,7 +356,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
       }
     }
     if (name === 'basic' && hits) addEmber(10);
-    if (progress.equipped === 'gather') {
+    if (inventory.slots.relic === 'gather') {
       const refund = name === 'sweep' && hits >= 3 ? 20 : name === 'seam' && hits >= 3 ? 15
         : name === 'blade' && (backHits || hits >= 2) ? 10 : 0;
       if (refund) {
@@ -370,7 +375,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
     if (move.name === 'heal') {
       if (!canHeal()) return;
       const healed = Math.min(items[healingPotion].heal, hero.maxHp - hero.hp);
-      inventory.quantities[healingPotion]--;
+      AdventureProgress.removeItem(inventory, healingPotion, 1);
       hero.hp += healed;
       persist();
       fx.floater(at, world.heroHeight, '+' + healed, 'heal');
@@ -531,7 +536,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
     if (pending.kind === 'double' && !enemy.secondPhase && enemy.hp) {
       enemy.secondPhase = true;
       enemy.phaseStep = 0;
-      if (progress.ironWedge === 'installed') tell('铁楔卡住了钟绳。');
+      if (flags.ironWedge === 'installed') tell('铁楔卡住了钟绳。');
       else {
         spawn(enemy.pack, ['stalker', -3.2, 2.35]);
         spawn(enemy.pack, ['stalker', 3.2, 2.35]);
@@ -729,18 +734,18 @@ async function mountAdventureCombat(world, map, loadScripts) {
     drops.length = projectiles.length = 0;
     packs = encounterData.map(entry => ({ ...entry, started: false, done: false, lastLight: -12, enemies: [] }));
     for (const pickup of layout.relicPickups ?? []) {
-      if (!progress.owned.includes(pickup.id)) addDrop(pickup, 'relic', pickup.id);
+      if (!relicState.owned.includes(pickup.id)) addDrop(pickup, 'relic', pickup.id);
     }
     for (const pickup of layout.itemPickups ?? []) {
       if (!inventory.collected.includes(pickup.id)) addDrop(pickup, 'item', pickup.id);
     }
-    if (rope && progress.ironWedge === 'owned') rope.marker = fx.marker(rope, 'seal');
+    if (rope && flags.ironWedge === 'owned') rope.marker = fx.marker(rope, 'seal');
     target = selected = aim = action = queued = deferredClick = reaction = rift = sealed = null;
     nextDaggerForm = 0;
     ember = practice ? 60 : 30;
     tick = accumulator = protection = 0;
     cooldowns.blink = cooldowns.swap = cooldowns.seal = 0;
-    if (practice) inventory.quantities[healingPotion] = Math.max(1, inventory.quantities[healingPotion]);
+    if (practice && !AdventureProgress.countItem(inventory, healingPotion)) AdventureProgress.addItem(inventory, healingPotion, 1);
     ended = gameOver = readStory = false;
     world.stopWalking();
     setPosition(start);
@@ -753,25 +758,25 @@ async function mountAdventureCombat(world, map, loadScripts) {
   function collect(drop) {
     if (drop.kind === 'item') {
       const item = items[drop.item];
-      const total = inventory.quantities[drop.item] + drop.count;
+      const total = AdventureProgress.countItem(inventory, drop.item) + drop.count;
       if (total > item.stack) { tell('「' + item.name + '」已达到携带上限。'); return; }
-      inventory.quantities[drop.item] = total;
+      AdventureProgress.addItem(inventory, drop.item, drop.count);
       inventory.collected.push(drop.id);
       tell('拾取了「' + item.name + '」×' + drop.count + (touchControls ? '。打开「背包」查看。' : '。按 B 查看背包。'));
     }
     fx.dispose(drop.mesh);
     drops.splice(drops.indexOf(drop), 1);
     if (drop.kind === 'wedge') {
-      progress.ironWedge = 'owned';
+      flags.ironWedge = 'owned';
       tell('取得铁楔。在无声钟骸房间外的钟绳处使用。');
     } else if (drop.kind !== 'item') {
       const { id } = drop;
-      if (drop.kind === 'fragment') progress.fragments[id] = Math.min(fragmentsToUnlock, progress.fragments[id] + 1);
-      const unlock = !progress.owned.includes(id) && (drop.kind === 'relic' || progress.fragments[id] >= fragmentsToUnlock);
+      if (drop.kind === 'fragment') relicState.fragments[id] = Math.min(fragmentsToUnlock, relicState.fragments[id] + 1);
+      const unlock = !relicState.owned.includes(id) && (drop.kind === 'relic' || relicState.fragments[id] >= fragmentsToUnlock);
       if (unlock) {
-        progress.owned.push(id);
+        relicState.owned.push(id);
         tell('拾取了「' + relics[id].name + (touchControls ? '」。打开「圣器」换装。' : '」。按 I 换装。'));
-      } else tell('拾取了「' + relics[id].name + '」的记忆碎片 ' + progress.fragments[id] + ' / ' + fragmentsToUnlock + '。');
+      } else tell('拾取了「' + relics[id].name + '」的记忆碎片 ' + relicState.fragments[id] + ' / ' + fragmentsToUnlock + '。');
     }
     fx.burst(drop); fx.pulse(drop); persist();
   }
@@ -813,13 +818,13 @@ async function mountAdventureCombat(world, map, loadScripts) {
     if (floor) {
       if (near(layout.entrance)) return { label: layout.entrance.name, run: () => location.assign(layout.backUrl) };
       if (near(layout.exit)) {
-        const gate = floor === 1 ? progress.firstEncounterCleared : floor === 3 ? progress.keeperCleared : true;
+        const gate = floor === 1 ? flags.firstEncounterCleared : floor === 3 ? flags.keeperCleared : true;
         if (!gate) return { label: '楼梯封闭', run: () => tell(floor === 1 ? '清理祭坛墓廊后开放楼梯。' : '击败无声钟骸后开放楼梯。') };
         return { label: layout.exit.name, run: () => location.assign(layout.nextUrl) };
       }
-      if (rope && progress.ironWedge === 'owned' && near({ ...rope, radius: 2.8 })) {
+      if (rope && flags.ironWedge === 'owned' && near({ ...rope, radius: 2.8 })) {
         return { label: '把铁楔卡进钟绳', run() {
-          progress.ironWedge = 'installed';
+          flags.ironWedge = 'installed';
           persist();
           if (rope.marker) fx.dispose(rope.marker);
           fx.pulse(rope);
@@ -829,7 +834,7 @@ async function mountAdventureCombat(world, map, loadScripts) {
       const story = layout.storySpot;
       if (near(story)) return { label: story.label, run() {
         readStory = true;
-        if (floor === 40) { progress.chapterCleared = true; persist(); }
+        if (floor === 40) { flags.chapterCleared = true; persist(); }
         tell(story.text);
         noticeTime = 12;
       } };
@@ -843,11 +848,11 @@ async function mountAdventureCombat(world, map, loadScripts) {
         { label: '进入地牢第 1 层', run: () => location.assign('index.html?floor=1') };
     }
     if (!well && distance(player, camp) <= 4.5 &&
-        (hero.hp < hero.maxHp || !inventory.quantities[healingPotion] || ember < maxEmber)) {
+        (hero.hp < hero.maxHp || !AdventureProgress.countItem(inventory, healingPotion) || ember < maxEmber)) {
       return { label: '补给', run() {
         hero.hp = hero.maxHp;
-        if (!inventory.quantities[healingPotion]) {
-          inventory.quantities[healingPotion] = 1;
+        if (!AdventureProgress.countItem(inventory, healingPotion)) {
+          AdventureProgress.addItem(inventory, healingPotion, 1);
           persist();
         }
         ember = maxEmber;
@@ -888,17 +893,17 @@ async function mountAdventureCombat(world, map, loadScripts) {
     world.stopWalking();
     choices.replaceChildren();
     if (foldUnlocked()) {
-      choice('折锋', '从裂口出刀。命中敌人背侧时伤害提高。', true, progress.foldSpecialty === 'blade', () => { progress.foldSpecialty = 'blade'; });
-      choice('合缝', '沿鹤允与裂口形成的直线出刀，生效后关闭裂口。', true, progress.foldSpecialty === 'seam', () => { progress.foldSpecialty = 'seam'; });
+      choice('折锋', '从裂口出刀。命中敌人背侧时伤害提高。', true, flags.foldSpecialty === 'blade', () => { flags.foldSpecialty = 'blade'; });
+      choice('合缝', '沿鹤允与裂口形成的直线出刀，生效后关闭裂口。', true, flags.foldSpecialty === 'seam', () => { flags.foldSpecialty = 'seam'; });
     }
     for (const id of [null, ...Object.keys(relics)]) {
-      const owned = practice || id === null || progress.owned.includes(id);
+      const owned = practice || id === null || relicState.owned.includes(id);
       const effects = { gather: '合缝打中三个敌人返 15 余火。折锋打背或同时打中两个敌人返 10。',
         reach: '合缝越过裂口延伸 1 单位。折锋刀弧扩至 2.3 单位。' };
       const detail = id === null ? '保留当前招式的基础效果。' : foldUnlocked() ? effects[id] : relics[id].effect;
       choice(id === null ? '空圣器槽' : relics[id].name,
-        owned ? detail : detail + ` 尚未取得 ${progress.fragments[id]} / ${fragmentsToUnlock}`,
-        owned, progress.equipped === id, () => { progress.equipped = id; });
+        owned ? detail : detail + ` 尚未取得 ${relicState.fragments[id]} / ${fragmentsToUnlock}`,
+        owned, inventory.slots.relic === id, () => { inventory.slots.relic = id; });
     }
     dialog.showModal();
   }
@@ -1011,15 +1016,15 @@ async function mountAdventureCombat(world, map, loadScripts) {
     bossBar.hidden = !boss || gameOver;
     if (boss) bossMeter.value = boss.hp;
     text(objective, gameOver ? '在起点重新出发' : well ? ended ? '拾取碎片，返回绳梯' : '重演记忆 · ' + map.memory.name :
-      floor === 1 && !progress.firstEncounterCleared ? '清理祭坛墓廊，学会留隙' :
-        floor === 3 && !progress.keeperCleared ? '击败无声钟骸，打开下行楼梯' : floor ? layout.exit ? '寻找下行楼梯' :
+      floor === 1 && !flags.firstEncounterCleared ? '清理祭坛墓廊，学会留隙' :
+        floor === 3 && !flags.keeperCleared ? '击败无声钟骸，打开下行楼梯' : floor ? layout.exit ? '寻找下行楼梯' :
           readStory ? '已找到竹阳 · DEMO 结束' : '循封印找到竹阳' : '循火把去暮钟墓堂，从墓堂深处下到地牢');
     text(message, noticeTime ? notice : '');
-    text(resources, `余火 ${ember} / ${maxEmber} · 药剂 ${inventory.quantities[healingPotion]}`);
+    text(resources, `余火 ${ember} / ${maxEmber} · 药剂 ${AdventureProgress.countItem(inventory, healingPotion)}`);
     const fold = foldUnlocked();
-    label(skillButton, fold ? progress.foldSpecialty === 'seam' ? '合缝' : '折锋' : progress.equipped === 'reach' ? '远斩' : '横扫');
-    skillButton.disabled = gameOver || ember < (fold && progress.foldSpecialty === 'seam' ? 30 : 20);
-    skillButton.dataset.ready = String(fold && !!rift && !skillButton.disabled && (!rift.used || progress.foldSpecialty === 'seam'));
+    label(skillButton, fold ? flags.foldSpecialty === 'seam' ? '合缝' : '折锋' : inventory.slots.relic === 'reach' ? '远斩' : '横扫');
+    skillButton.disabled = gameOver || ember < (fold && flags.foldSpecialty === 'seam' ? 30 : 20);
+    skillButton.dataset.ready = String(fold && !!rift && !skillButton.disabled && (!rift.used || flags.foldSpecialty === 'seam'));
     blinkButton.hidden = !fold;
     swapButton.hidden = !swapUnlocked;
     sealButton.hidden = !sealUnlocked;

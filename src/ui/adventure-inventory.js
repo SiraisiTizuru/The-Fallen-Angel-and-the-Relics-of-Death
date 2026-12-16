@@ -1,7 +1,7 @@
 'use strict';
 
 function mountAdventureInventory(inventory, { canEquip, canUse, equip, use }) {
-  const { items } = AdventureContent;
+  const { items, starterWeapon } = AdventureContent;
   const dialog = document.getElementById('adventure-inventory');
   const slots = document.getElementById('inventory-slots');
   const equipped = document.getElementById('inventory-equipped');
@@ -9,12 +9,18 @@ function mountAdventureInventory(inventory, { canEquip, canUse, equip, use }) {
   const detail = document.getElementById('inventory-item-detail');
   const button = document.getElementById('inventory-item-action');
   const slotCount = 8;
-  let selected = inventory.equippedWeapon;
+  const countOf = id => AdventureProgress.countItem(inventory, id);
+  function equippedDef() {
+    const item = inventory.items.find(entry => entry.uid === inventory.slots.weapon);
+    return items[item?.def]?.kind === 'weapon' ? item.def : starterWeapon;
+  }
+  let selected = equippedDef();
 
   function updateDetail() {
+    const wornDef = equippedDef();
     const item = items[selected];
-    const worn = selected === inventory.equippedWeapon;
-    const weapon = items[inventory.equippedWeapon];
+    const worn = selected === wornDef;
+    const weapon = items[wornDef];
     equipped.textContent = '当前武器　' + weapon.name + ' · 普攻伤害 ' + weapon.attack;
     name.textContent = item.name;
     if (item.kind === 'weapon') {
@@ -29,7 +35,7 @@ function mountAdventureInventory(inventory, { canEquip, canUse, equip, use }) {
       button.disabled = !usable;
     }
     for (const slot of slots.querySelectorAll('button')) {
-      const isWorn = slot.dataset.item === inventory.equippedWeapon;
+      const isWorn = slot.dataset.item === wornDef;
       slot.setAttribute('aria-pressed', String(slot.dataset.item === selected));
       slot.classList.toggle('inventory-slot--equipped', isWorn);
       slot.setAttribute('aria-label', slot.title + (isWorn ? '，已装备' : ''));
@@ -37,11 +43,11 @@ function mountAdventureInventory(inventory, { canEquip, canUse, equip, use }) {
   }
 
   function render() {
-    if (!inventory.quantities[selected]) selected = inventory.equippedWeapon;
-    const owned = Object.entries(items).filter(([id]) => inventory.quantities[id] > 0);
+    if (!countOf(selected)) selected = equippedDef();
+    const owned = Object.entries(items).filter(([id]) => countOf(id) > 0);
     slots.replaceChildren();
     for (const [id, item] of owned) {
-      const count = inventory.quantities[id];
+      const count = countOf(id);
       const cell = document.createElement('li');
       const slot = document.createElement('button');
       const glyph = document.createElement('span');

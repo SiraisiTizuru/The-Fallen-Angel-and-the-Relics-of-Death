@@ -2,7 +2,7 @@
   'use strict';
 
   const memoryId = new URLSearchParams(location.search).get('well');
-  const memory = root.AdventureProgress.load().discovered.includes(memoryId)
+  const memory = root.AdventureProgress.load().relics.discovered.includes(memoryId)
     ? root.AdventureContent.memories[memoryId] : null;
   if (!memory) return;
 

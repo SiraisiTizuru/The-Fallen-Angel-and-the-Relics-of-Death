@@ -126,7 +126,7 @@ function mountHollowWellVillage(query) {
       const court = layout.courts.find(site => site.id === memory.court);
       ctx.beginPath();
       ctx.arc(mapX(court.x), mapZ(court.z), 6, 0, Math.PI * 2);
-      ctx.fillStyle = progress.discovered.includes(id) ? '#88c9b7' : '#e5aa72';
+      ctx.fillStyle = progress.relics.discovered.includes(id) ? '#88c9b7' : '#e5aa72';
       ctx.fill();
       ctx.strokeStyle = '#202621';
       ctx.lineWidth = 2;
@@ -178,14 +178,14 @@ function mountHollowWellVillage(query) {
     keys.clear();
     releasePointer();
     memoryChoices.replaceChildren();
-    memoryHint.textContent = progress.discovered.length
+    memoryHint.textContent = progress.relics.discovered.length
       ? '选择一段记忆再下井。井下的敌人和战利品会随记忆改变。'
       : '链条碰到井壁，远处才传回一声回响。先到小院调查，井下才会有记忆可重演。';
     for (const [id, memory] of Object.entries(memories)) {
       const card = document.createElement('button');
       const title = document.createElement('strong');
       const detail = document.createElement('span');
-      const found = progress.discovered.includes(id);
+      const found = progress.relics.discovered.includes(id);
       const court = layout.courts.find(site => site.id === memory.court);
       title.textContent = memory.name;
       detail.textContent = found ? memory.challenge + ' 奖励「' + relics[memory.relic].name + '」的碎片。'
@@ -207,13 +207,13 @@ function mountHollowWellVillage(query) {
     const court = nearCourt();
     if (!court) return;
     const [id, memory] = Object.entries(memories).find(([, entry]) => entry.court === court.id);
-    if (progress.discovered.includes(id)) {
+    if (progress.relics.discovered.includes(id)) {
       hint.textContent = memory.clue + ' 可到林边老井重演。';
       return;
     }
-    progress.discovered.push(id);
+    progress.relics.discovered.push(id);
     if (!AdventureProgress.save(progress)) {
-      progress.discovered.pop();
+      progress.relics.discovered.pop();
       hint.textContent = memory.clue + ' 浏览器暂时无法保存这段记忆。';
       return;
     }
