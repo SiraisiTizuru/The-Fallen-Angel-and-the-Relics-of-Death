@@ -94,6 +94,8 @@
 > - **S3** PR #8：`adventure-hud.js` 新增 `toHudModel()`，字段缺失 / 非数字抛 `TypeError`；+27 / −12。
 > 验证与前后对比见 `docs/analysis/Phase0-Tail-Report.md`。**阶段 0 四项（G1 / T1 / S4 / S3）至此全部收尾。**
 
+> **S1a 已执行（2026-12-16）**：PR #9（`refactor/save-v2`）。存档 key 改为 `relics-of-death.adventure`、数据内 `version: 2`；背包改为实例化 `items[{uid,def,affixes}]` + `slots{weapon,relic}`；5 个扁平布尔 / 枚举收进 `flags` 开放表；读旧 key 自动迁移并保留旧档备份。6 文件 +501 / −89（含新增测试 268 行）；新增 `tools/tests/s1a-save-migration.test.cjs`，4 份 v1 样本 + 脏档 + v2 读写共 21 组断言全过；浏览器实测迁移 / 背包 / 换装均 0 异常。详见 `docs/analysis/S1a-Save-V2-Report.md`。
+
 **账面要对得上**：原诊断是 26 条编号 + 1 条无编号的死代码清理 = **27 条**。上表 19 条，另有 **8 条被合并或降级**（下表），19 + 8 = 27，一条不少。
 
 ### 3.1 被合并或降级的 8 条
